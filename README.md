@@ -123,7 +123,7 @@ To add an asset, the dashboard writes the ticker to a helper tab (`Check`), wait
 
 ### 5. Monthly history
 
-An Apps Script attached to the history spreadsheet runs every night. At the start of the month, it writes a row with the net worth of the month that ended. If a price is missing, it does not save a wrong total: it tries again on the following days, until the 5th. The dashboard only reads those rows and completes the chart with the current value. That script is not in this repository.
+Each person has a history spreadsheet of their own, shared only with who can see that portfolio. One Apps Script runs every night and, at the start of the month, writes a row in each of them with the net worth of the month that ended. If a price is missing, it does not save a wrong total: it tries again on the following days, until the 5th. The dashboard only reads those rows and completes the chart with the current value. That script is not in this repository.
 
 ### 6. Payday email
 
