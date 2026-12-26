@@ -5,7 +5,7 @@ const CONFIG = {
   // `history` is the spreadsheet with the monthly snapshots; without it, the dashboard does not show the trend.
   portfolios: [
     { spreadsheet: '1q03iUk5iZyJUJGr73kox8D-0GAZsy4899Oyk8pxtZI4', history: '1bwxnIvRYlQl1iENmaU-U4BTy1OYKCOscsI1LBO8Cg78' },
-    { spreadsheet: '1adRsdatX0iYpMFrWN7nDMEaKDVhsgsr98HPXHYtLxXY' },
+    { spreadsheet: '1adRsdatX0iYpMFrWN7nDMEaKDVhsgsr98HPXHYtLxXY', history: '1cghyYil9DceR_UjonKl1wNJTfwaE7EFfTonrrfwNQU8' },
   ],
   spending: '1u_eTSrhJIILvUnUsG3HdtqRZXnDybReUHZAtTehadZw', // household spending, in a separate spreadsheet
   trips: '174I34AMrszNQsDCLGqzor9DTRdr0r_gpFGPww8V2wSI', // trips, one row each, shared by the same people
