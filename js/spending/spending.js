@@ -1,6 +1,7 @@
 // Spending screen: reads the CONFIG.spending spreadsheet, shared by two people, always in CAD. expense-form.js does the writing.
 const EXPENSE_TYPES = {
-  Housing: ['Housing', 'Moradia', 1], Grocery: ['Grocery', 'Mercado', 2], Transportation: ['Transportation', 'Transporte', 3],
+  Housing: ['Housing', 'Moradia', 1], Grocery: ['Grocery', 'Mercado', 2], Restaurants: ['Restaurants', 'Restaurantes', 7],
+  Transportation: ['Transportation', 'Transporte', 3],
   Utilities: ['Utilities', 'Contas', 4], Other: ['Other', 'Outros', 5],
 };
 // Names the categories had before; a row that still has one counts in the new category.
@@ -13,6 +14,7 @@ const expenseTypeName = (type) => (type === TRIPS ? t('Trips') : Object.hasOwn(E
 const EXPENSE_ICONS = {
   Housing: ['M3 11.5L12 4l9 7.5', 'M5.5 9.5V20h13V9.5', 'M10 20v-5.5h4V20'],
   Grocery: ['M2.5 4h2.6l2.4 11h10.6l2.2-8H6', 'M9 19.5v.01', 'M17 19.5v.01'],
+  Restaurants: ['M7 3v18', 'M4 3v5a3 3 0 0 0 6 0V3', 'M17 21v-7h-2.5V7c0-2.5 1-4 2.5-4z'],
   Transportation: ['M3.5 17v-4.5L6 6.5h12l2.5 6V17z', 'M3.5 12.5h17', 'M6.5 17v2.5', 'M17.5 17v2.5'],
   Utilities: ['M13 2.5L5 13.5h6l-1 8 8-11h-6z'],
   Other: ['M3.5 3.5h8l9 9-8 8-9-9z', 'M8 8v.01'],

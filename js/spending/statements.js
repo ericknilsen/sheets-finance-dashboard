@@ -113,14 +113,16 @@ function purchasesIn(lines) {
 // Card machines print their own short code before the store: "SQ *STORE".
 const storeKey = (name) => (name.toUpperCase().replace(/^([A-Z]{2,3}|PAYPAL)\s?\*\s?/, '').normalize('NFD').replace(/[^A-Z ]/g, ' ').match(/[A-Z]{2,}/g) || []).slice(0, 2).join(' ');
 // The category used most often for the same store, also when it was typed with a short name ("Fizz"); null if it is new.
+// Matching only the first word is less certain (a store may also have a restaurant), so there one category needs two thirds of the uses.
 function knownType(name, spending) {
   const key = storeKey(name);
-  const mostUsed = (match) => {
+  const mostUsed = (match, part = 0) => {
     const uses = new Map();
     spending.filter((g) => storeKey(g.item) === match).forEach((g) => uses.set(g.type, (uses.get(g.type) || 0) + 1));
-    return [...uses].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+    const [type, times] = [...uses].sort((a, b) => b[1] - a[1])[0] || [null, 0];
+    return times >= part * [...uses.values()].reduce((s, n) => s + n, 0) ? type : null;
   };
-  return key ? mostUsed(key) || mostUsed(key.split(' ')[0]) : null;
+  return key ? mostUsed(key) || mostUsed(key.split(' ')[0], 2 / 3) : null;
 }
 
 // Asks for the category of each name. The sign-in goes along so that the script only answers to who can open the spreadsheet.
@@ -169,7 +171,7 @@ function openStatements() {
   if (!dialog.open) dialog.showModal();
 }
 
-// The purchases found. What is probably not a new one comes unticked, with the reason. Negative amounts are not expenses:
+// The purchases found, all ticked. What is probably not a new one waits unticked in a closed section, with the reason. Negative amounts are not expenses:
 // they stay out of the list, but are named at the end so that a refund is never lost in silence.
 function reviewStatements(found, person, back) {
   const dialog = $('dialog');
@@ -279,9 +281,13 @@ function reviewStatements(found, person, back) {
       asking.textContent = t('Could not suggest the categories now. Choose them in the list.');
     }
   };
+  const fresh = list.filter((r) => !r.reason);
+  const repeated = list.filter((r) => r.reason);
+  const setAside = repeated.length ? [el('details', 'leftOut', el('summary', '', t(repeated.some((r) => r.reason !== 'Already in the sheet') ? '{0} left unticked' : repeated.length === 1 ? '{0} purchase already in the sheet' : '{0} purchases already in the sheet', repeated.length)),
+    ...repeated.map((r) => r.box))] : [];
   check();
   dialog.replaceChildren(el('div', 'entry', el('div', 'top', el('h2', '', t('Review the purchases of {0}', person)), close), summary, ownSummary, asking,
-    el('div', 'purchases', ...list.map((r) => r.box)), ...leftOut, status, save, button(t('Choose another file'), 'action', back)));
+    el('div', 'purchases', ...(fresh.length ? fresh.map((r) => r.box) : [el('p', 'sub', t('Nothing new: every purchase is already in the sheet.'))])), ...setAside, ...leftOut, status, save, button(t('Choose another file'), 'action', back)));
   dialog.scrollTop = 0;
   suggest();
 }
