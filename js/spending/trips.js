@@ -3,7 +3,8 @@
 // On the Spending screen, trips only count in the totals, in the month of each expense, and in the settlement, when the item has a payer.
 // Each person's share reaches their average and goal through the Trips tab of the spending spreadsheet, which repeats the split below:
 // a new type or another split has to change there too.
-// Name in English, in Portuguese, color, and whether it is split in half; the others follow the household split.
+// Name in English, in Portuguese, color, and whether it was split in half until 2026; the others follow the household split.
+// From January 2027 on, everything follows the split of its month.
 const TRIP_TYPES = {
   Flights: ['Flights', 'Passagens', 1, true], Lodging: ['Lodging', 'Hospedagem', 2, true], Transportation: ['Transportation', 'Transporte', 3, false],
   Food: ['Food', 'Alimentação', 4, false], Activities: ['Activities', 'Passeios', 6, false], Other: ['Other', 'Outros', 5, false],
@@ -34,14 +35,13 @@ const shortDay = (date) => date.toLocaleDateString(Language.local(), { day: 'num
 
 async function readTrips(token) {
   const range = (...tabs) => '/values:batchGet?' + new URLSearchParams([['valueRenderOption', 'UNFORMATTED_VALUE'], ...tabs.map((a) => ['ranges', "'" + a + "'"])]);
-  const [trips, household] = await Promise.all([requestSheet(token, range('Trips', 'Items', 'Budgets'), {}, CONFIG.trips), requestSheet(token, range('Aggregate', 'Trips'), {}, CONFIG.spending)]);
+  const [trips, household] = await Promise.all([requestSheet(token, range('Trips', 'Items', 'Budgets'), {}, CONFIG.trips), requestSheet(token, range('Aggregate', 'Trips', 'Salaries'), {}, CONFIG.spending)]);
   return buildTrips(...[...trips.valueRanges, ...household.valueRanges].map((r) => r.values || []));
 }
 
-function buildTrips(tripRows, itemRows, yearRows, aggregate, averages) {
+function buildTrips(tripRows, itemRows, yearRows, aggregate, averages, salaryRows) {
   const warnings = [];
-  const shares = readTab(aggregate, 'Aggregate', ['Person', 'Proportion'], warnings).map((l) => ({ name: cellText(l.Person), share: cellNumber(l.Proportion) }))
-    .filter((l) => l.name && l.share !== null);
+  const shares = buildShares(aggregate, salaryRows, warnings);
   const filledIn = (columns) => (l) => columns.some((c) => cellText(l[c]));
   const rawOf = (l, columns) => Object.fromEntries(columns.map((c) => [c, l[c]]));
   let skipped = 0;
@@ -74,7 +74,11 @@ function buildTrips(tripRows, itemRows, yearRows, aggregate, averages) {
 }
 
 // How much of an item is this person's, whoever paid it.
-const itemShare = (i, person, shares) => i.amount * (i.individual ? Number(i.person === person.name) : TRIP_TYPES[i.type][3] ? 1 / shares.length : person.share);
+const isHalved = (type, month) => month < SALARY_SPLIT && TRIP_TYPES[type][3];
+const itemShare = (i, person, shares) => i.amount * (i.individual ? Number(i.person === person.name) : isHalved(i.type, i.month) ? 1 / shares.length : shareIn(person, i.month, shares));
+const itemRatio = (type, month, shares) => (isHalved(type, month) ? '50/50' : ratioIn(month, shares));
+// The splits used in one category of a trip: expenses paid in different months can have different ones.
+const tripRatios = (type, trip, shares) => { const items = trip.items.filter((i) => i.type === type && !i.individual); return [...new Set((items.length ? items : [trip]).map((i) => itemRatio(type, i.month, shares)))].join(', '); };
 // What one person pays, of one type or of all; without a person, the whole amount.
 const tripAmount = (trip, type, person, shares) => trip.items.filter((i) => !type || i.type === type).reduce((s, i) => s + (person ? itemShare(i, person, shares) : i.amount), 0);
 
@@ -188,7 +192,7 @@ function tripDetails({ trips, shares }, trip) {
     header.setAttribute('aria-expanded', isOpen);
     header.append(row(el('span', 'withIcon', tripIcon(type), el('span', '', tripTypeName(type))), cadMoney(v, 2), 'name'),
       ...(v > 0 ? [el('div', 'track', i)] : []),
-      row(t('Split {0}', TRIP_TYPES[type][3] ? '50/50' : splitRatio(shares)), v > 0 ? pct(share(v, trip.total)) : '', 'sub'));
+      row(t('Split {0}', tripRatios(type, trip, shares)), v > 0 ? pct(share(v, trip.total)) : '', 'sub'));
     return el('div', 'group drawerGroup', header, ...(isOpen ? [el('div', 'items', ...items.map((g) => asButton(() => openItem(g), [row(g.item || tripTypeName(type), cadMoney(g.amount, 2)),
       el('div', 'sub', [...(g.date ? [shortDay(g.date)] : []), g.person || t('No payer'), ...(g.individual ? [t('Individual')] : [])].join(' · '))])),
       button('+ ' + t('Add expense'), 'item action addItem', () => openItem(null, type)))] : []));
@@ -429,8 +433,7 @@ function textInput(value, placeholder) {
   return e;
 }
 const typeOptions = () => Object.keys(TRIP_TYPES).map((k) => [k, tripTypeName(k)]);
-const splitHint = (type, individual, person) => (individual ? t('100% for {0}, outside the {1} split.', person, TRIP_TYPES[type][3] ? '50/50' : splitRatio(state.trips.shares))
-  : t('Split {0}', TRIP_TYPES[type][3] ? '50/50' : splitRatio(state.trips.shares)));
+const splitHint = (type, month, individual, person) => t(individual ? '100% for {0}, outside the {1} split.' : 'Split {1}', person, itemRatio(type, month, state.trips.shares));
 
 // One expense of a trip. Without `item`, adds a new one to the open trip, already in the category `type`.
 function openItem(item, type) {
@@ -469,7 +472,7 @@ function openItem(item, type) {
     const entry = readForm();
     hint.textContent = entry.Value === null ? t('Enter the amount, for example {0}', fmt(25.9, 2)) : !entry.Item ? t('Enter the description.')
       : !kind.value ? t('Choose the category.') : !date.value ? t('Choose the date.') : '';
-    individualHint.textContent = !person.value ? t('With no payer, it stays out of the settlement.') : kind.value ? splitHint(kind.value, individual.checked, person.value) : '';
+    individualHint.textContent = !person.value ? t('With no payer, it stays out of the settlement.') : kind.value ? splitHint(kind.value, date.value ? date.value.slice(0, 7) : monthOf(new Date()), individual.checked, person.value) : '';
     save.disabled = Boolean(hint.textContent || (item && ITEM_COLUMNS.every((c) => entry[c] === item.raw[c])));
   };
   amount.oninput = name.oninput = date.oninput = trip.onchange = kind.onchange = person.onchange = individual.onchange = check;
@@ -628,7 +631,7 @@ function openMove(expense, form) {
     const isNew = trip.value === NEW_TRIP;
     newFields.forEach((f) => { f.hidden = !isNew; });
     const problem = (isNew && tripProblem(name.value.trim(), date.value)) || (!kind.value && t('Choose the category.'));
-    hint.textContent = problem || splitHint(kind.value, expense.individual, expense.person);
+    hint.textContent = problem || splitHint(kind.value, expense.month, expense.individual, expense.person);
     save.disabled = Boolean(problem);
   };
   trip.onchange = kind.onchange = name.oninput = date.oninput = check;

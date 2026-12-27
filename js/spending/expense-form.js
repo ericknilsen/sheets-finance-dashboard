@@ -2,8 +2,8 @@
 // trips.js writes with the same functions to the Trips, Items and Budgets tabs, in the CONFIG.trips spreadsheet.
 const EXPENSE_COLUMNS = ['Type', 'Item', 'Value', 'Person', 'Date'];
 const PAYMENT_COLUMNS = ['Person', 'Item', 'Value', 'Date'];
-const TAB_COLUMNS = { Trips: TRIP_COLUMNS, Items: ITEM_COLUMNS, Budgets: YEAR_COLUMNS };
-const spreadsheetFor = (tab) => (TAB_COLUMNS[tab] ? CONFIG.trips : CONFIG.spending);
+const TAB_COLUMNS = { Trips: TRIP_COLUMNS, Items: ITEM_COLUMNS, Budgets: YEAR_COLUMNS, Salaries: SALARY_COLUMNS };
+const spreadsheetFor = (tab) => (TAB_COLUMNS[tab] && tab !== 'Salaries' ? CONFIG.trips : CONFIG.spending);
 const columnsFor = (tab) => TAB_COLUMNS[tab] || (tab === 'Paid' ? PAYMENT_COLUMNS : state.spending?.canBeIndividual ? [...EXPENSE_COLUMNS, INDIVIDUAL] : EXPENSE_COLUMNS);
 const twoDigits = (n) => String(n).padStart(2, '0');
 const toDateInput = (d) => d.getFullYear() + '-' + twoDigits(d.getMonth() + 1) + '-' + twoDigits(d.getDate());
@@ -27,7 +27,7 @@ async function prepareExpense(token, row, from, tab = 'Expenses') {
 }
 
 const expenseCell = (v) => (v === '' ? {} : { userEnteredValue: typeof v === 'number' ? { numberValue: v } : { stringValue: v } });
-const isDateColumn = (c) => c === 'Date' || c === 'End';
+const isDateColumn = (c) => c === 'Date' || c === 'End' || c === 'Month';
 const DATE_FORMAT = { userEnteredFormat: { numberFormat: { type: 'DATE', pattern: 'd/m/yyyy' } } };
 const sendExpense = (token, requests, tab) => requestSheet(token, ':batchUpdate', { method: 'POST', body: JSON.stringify({ requests }) }, spreadsheetFor(tab));
 
@@ -139,7 +139,7 @@ function openExpense(expense, template) {
         : !type.value ? t('Choose the category.')
           : !entry.Person ? t('Choose the person.')
             : !date.value ? t('Choose the date.') : '';
-    individualHint.textContent = t(individual.checked ? '100% for {0}, outside the {1} split.' : 'Check it if this is only for {0}: it stays out of the {1} split.', person.value, splitRatio(shares));
+    individualHint.textContent = t(individual.checked ? '100% for {0}, outside the {1} split.' : 'Check it if this is only for {0}: it stays out of the {1} split.', person.value, ratioIn(date.value ? date.value.slice(0, 7) : monthOf(new Date()), shares));
     const same = expense && columnsFor('Expenses').every((c) => entry[c] === expense.raw[c]);
     const duplicate = !missing && !same && spending.some((g) => g !== expense && g.amount === parseMoney(amount.value)
       && g.item.toLowerCase() === entry.Item.toLowerCase() && toDateInput(g.date) === date.value);
