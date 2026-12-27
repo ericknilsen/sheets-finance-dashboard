@@ -84,7 +84,7 @@ A personal dashboard for investments, household spending and trips, designed for
 - From January 2027 on, a split that follows each person's salary in the month, in proportion. Each month asks for both salaries; until they are filled in, the fixed split of the spreadsheet applies. The history shows the split of every month.
 - Individual expenses, which stay out of the split and count only for the person who paid.
 - Adding, editing and deleting expenses and payments.
-- Adding a whole credit card statement at once. The PDF is read on the device, with Mozilla's pdf.js, and never leaves it. Every purchase is shown for review: payments, refunds and what is already in the sheet come unticked, and the category comes from earlier expenses at the same store.
+- Adding a whole credit card statement at once. The PDF is read on the device, with Mozilla's pdf.js, and never leaves it. Every purchase is shown for review: what is already in the sheet comes unticked, payments and refunds are left out, the category comes from earlier expenses at the same store, and each one can be marked as individual.
 
 **Trips**, in two sections: Year and Compare
 
