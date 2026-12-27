@@ -2,7 +2,7 @@
 // The file never leaves the browser. The category comes from earlier expenses at the same store; for a new one, the person chooses.
 const PDFJS = 'js/vendor/pdfjs/'; // Mozilla's pdf.js, loaded only when a statement is opened
 const MONTHS = { jan: 0, feb: 1, fev: 1, mar: 2, apr: 3, abr: 3, may: 4, mai: 4, jun: 5, jul: 6, aug: 7, ago: 7, sep: 8, set: 8, oct: 9, out: 9, nov: 10, dec: 11, dez: 11 };
-const DAY = String.raw`(?:(?<name>jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s?(?<day>\d{1,2})(?!\d)(?:,?\s(?<year>20\d\d))?|(?<iso>20\d\d-\d\d-\d\d)|(?<a>\d{1,2})\/(?<b>\d{1,2})(?:\/(?<y>20\d\d|\d\d))?(?![\d\/]))`;
+const DAY = String.raw`(?:(?<name>jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s?(?<day>\d{1,2})(?!\d)(?:,?\s(?<year>20\d\d))?|(?<day2>\d{1,2})[- ](?<name2>jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?[- ](?<year2>20\d\d)|(?<iso>20\d\d-\d\d-\d\d)|(?<a>\d{1,2})\/(?<b>\d{1,2})(?:\/(?<y>20\d\d|\d\d))?(?![\d\/]))`;
 const STARTS_WITH_DAY = new RegExp('^' + DAY, 'i');
 const AMOUNT = /^(?<open>\()?(?<minus>[-−–])?\s?(?:CA?D?)?\$?\s?(?<minus2>[-−–])?(?<n>\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})\)?\s?(?<after>[-−–]|CR)?$/i;
 const PAYMENT = /payment\W*(thank|received)|thank you|paiement|^(online |automatic |auto )?payment\b/i;
@@ -31,16 +31,18 @@ function pageLines(items) {
     const line = lines.findLast((l) => Math.abs(l.y - p.y) < Math.min(3, p.size * 0.35));
     if (line) line.pieces.push(p); else lines.push({ y: p.y, pieces: [p] });
   });
-  return lines.map(({ pieces: list }) => {
+  return lines.map(({ y, pieces: list }) => {
     const cells = [];
+    const starts = [];
     let last;
     list.sort((a, b) => a.x - b.x).forEach((p) => {
       const gap = last ? p.x - last.end : Infinity;
-      if (gap > p.size * 0.9) cells.push(p.text);
+      if (gap > p.size * 0.9) { cells.push(p.text); starts.push(p.x); }
       else cells[cells.length - 1] += (gap > p.size * 0.15 && !/\s$/.test(cells[cells.length - 1]) ? ' ' : '') + p.text;
       last = p;
     });
-    return cells.map((c) => c.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    // Where the line is on the page goes along, for names written on two lines.
+    return Object.assign(cells.map((c) => c.replace(/\s+/g, ' ').trim()), { y, starts, size: last.size, page: lines });
   });
 }
 
@@ -48,9 +50,9 @@ function dayParts(text) {
   const m = STARTS_WITH_DAY.exec(text);
   if (!m) return null;
   const g = m.groups;
-  let year = g.year || g.y; let month; let day;
+  let year = g.year || g.year2 || g.y; let month; let day;
   if (g.iso) [year, month, day] = g.iso.split('-').map(Number);
-  else if (g.name) { month = MONTHS[g.name.toLowerCase()] + 1; day = Number(g.day); }
+  else if (g.name || g.name2) { month = MONTHS[(g.name || g.name2).toLowerCase()] + 1; day = Number(g.day || g.day2); }
   else if (Number(g.a) > 12) { month = Number(g.b); day = Number(g.a); } else { month = Number(g.a); day = Number(g.b); }
   if (!(month >= 1 && month <= 12 && day >= 1 && day <= 31)) return null;
   year = year ? Number(year) + (Number(year) < 100 ? 2000 : 0) : null;
@@ -69,10 +71,17 @@ function statementDate(lines) {
   return found.length ? new Date(Math.max(...found)) : new Date();
 }
 
+// Some banks write a long store name on two lines, one just above and the other just below the date and the amount.
+function nameAround(lines, i, from, to) {
+  const { y, size, page } = lines[i];
+  return lines.slice(Math.max(0, i - 3), i + 4).filter((l) => l !== lines[i] && l.page === page && Math.abs(l.y - y) < size * 0.9 && !l.some((c) => dayParts(c)))
+    .flatMap((l) => l.filter((c, k) => l.starts[k] > from && l.starts[k] < to && amountOf(c) === null)).join(' ');
+}
+
 // Lines that start with a date and have an amount. Numbers of card, account or reference are taken out of the store name.
 function purchasesIn(lines) {
   const last = statementDate(lines);
-  return lines.flatMap((cells) => {
+  return lines.flatMap((cells, i) => {
     const start = cells.findIndex((c) => dayParts(c));
     if (start < 0) return [];
     const when = dayParts(cells[start]);
@@ -90,7 +99,9 @@ function purchasesIn(lines) {
       k++;
     }
     const amount = amountOf(rest[k]);
-    const store = rest.slice(0, k).join(' ').replace(/[*xX•]{4,}[\s-]*\d*/g, ' ').replace(/\b\d[\d -]{6,}\d\b/g, ' ').replace(BANK_CATEGORIES, '').replace(/^Purchase\s+/i, '').replace(/^[^\p{L}\d]+/u, '').replace(/\s+/g, ' ').trim();
+    const written = rest.slice(0, k).join(' ');
+    const amountCell = cells.findIndex((c, n) => n > start && amountOf(c) !== null);
+    const store = (/\p{L}{2}/u.test(written) || amountCell < 0 ? written : nameAround(lines, i, cells.starts[start], cells.starts[amountCell])).replace(/[*xX•]{4,}[\s-]*\d*/g, ' ').replace(/\b\d[\d -]{6,}\d\b/g, ' ').replace(BANK_CATEGORIES, '').replace(/^Purchase\s+/i, '').replace(/^[^\p{L}\d]+|[\s–-]+$/gu, '').replace(/\s+/g, ' ').trim();
     if (!amount || !/\p{L}{2}/u.test(store)) return [];
     let date = new Date(when.year || last.getFullYear(), when.month - 1, when.day);
     if (!when.year && date > last) date = new Date(last.getFullYear() - 1, when.month - 1, when.day);
