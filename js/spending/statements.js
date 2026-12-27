@@ -90,15 +90,16 @@ function purchasesIn(lines) {
       k++;
     }
     const amount = amountOf(rest[k]);
-    const store = rest.slice(0, k).join(' ').replace(/[*xX•]{4,}[\s-]*\d*/g, ' ').replace(/\b\d[\d -]{6,}\d\b/g, ' ').replace(BANK_CATEGORIES, '').replace(/^[^\p{L}\d]+/u, '').replace(/\s+/g, ' ').trim();
-    if (!/\p{L}{2}/u.test(store)) return [];
+    const store = rest.slice(0, k).join(' ').replace(/[*xX•]{4,}[\s-]*\d*/g, ' ').replace(/\b\d[\d -]{6,}\d\b/g, ' ').replace(BANK_CATEGORIES, '').replace(/^Purchase\s+/i, '').replace(/^[^\p{L}\d]+/u, '').replace(/\s+/g, ' ').trim();
+    if (!amount || !/\p{L}{2}/u.test(store)) return [];
     let date = new Date(when.year || last.getFullYear(), when.month - 1, when.day);
     if (!when.year && date > last) date = new Date(last.getFullYear() - 1, when.month - 1, when.day);
     return [{ date, item: store, amount }];
   });
 }
 
-const storeKey = (name) => (name.toUpperCase().normalize('NFD').replace(/[^A-Z ]/g, ' ').match(/[A-Z]{2,}/g) || []).slice(0, 2).join(' ');
+// Card machines print their own short code before the store: "SQ *STORE".
+const storeKey = (name) => (name.toUpperCase().replace(/^([A-Z]{2,3}|PAYPAL)\s?\*\s?/, '').normalize('NFD').replace(/[^A-Z ]/g, ' ').match(/[A-Z]{2,}/g) || []).slice(0, 2).join(' ');
 // The category used most often for the same store; null if it is new.
 function knownType(name, spending) {
   const uses = new Map();
@@ -143,55 +144,76 @@ function openStatements() {
   if (!dialog.open) dialog.showModal();
 }
 
-// Every line found. What is probably not a new purchase comes unticked, with the reason; nothing is hidden.
+// The purchases found. What is probably not a new one comes unticked, with the reason. Negative amounts are not expenses:
+// they stay out of the list, but are named at the end so that a refund is never lost in silence.
 function reviewStatements(found, person, back) {
   const dialog = $('dialog');
-  const { spending } = state.spending;
+  const { spending, shares, canBeIndividual } = state.spending;
+  const withIndividual = canBeIndividual && shares.length === 2;
   const known = [...spending, ...tripItems().filter((i) => i.date)];
   const seen = new Map();
-  const rows = found.sort((a, b) => a.date - b.date).map((p) => {
+  const dayOf = (p) => p.date.toLocaleDateString(Language.local(), { day: 'numeric', month: 'short' });
+  const negatives = found.filter((p) => p.amount <= 0);
+  const rows = found.filter((p) => p.amount > 0).sort((a, b) => a.date - b.date).map((p) => {
     // Two equal purchases on the same day are real; only as many as the sheet already has are repeated.
     const key = toDateInput(p.date) + '|' + p.amount;
     const inSheet = known.filter((g) => g.person === person && g.amount === p.amount && toDateInput(g.date) === toDateInput(p.date)).length;
     // Fixed expenses are entered on the first day of the month, before the statement arrives with the real date.
     const fixed = spending.some((g) => g.person === person && g.amount === p.amount && g.date.getDate() === 1 && g.month === monthOf(p.date) && storeKey(g.item).split(' ')[0] === storeKey(p.item).split(' ')[0]);
     seen.set(key, (seen.get(key) || 0) + 1);
-    const reason = p.amount <= 0 ? (PAYMENT.test(p.item) ? 'Card payment' : 'Refund or credit') : PAYMENT.test(p.item) ? 'Card payment' : seen.get(key) <= inSheet || fixed ? 'Already in the sheet' : '';
+    const reason = PAYMENT.test(p.item) ? 'Card payment' : seen.get(key) <= inSheet || fixed ? 'Already in the sheet' : '';
     return { ...p, reason, type: knownType(p.item, spending) };
   });
   const summary = el('p', 'name');
   summary.setAttribute('role', 'status');
+  const ownSummary = el('p', 'sub');
   const status = el('p', 'sub');
   status.setAttribute('role', 'status');
   const save = button('', 'signIn', () => add());
   const list = rows.map((r) => {
     const tick = el('input');
-    Object.assign(tick, { type: 'checkbox', checked: !r.reason, disabled: r.amount <= 0 });
+    Object.assign(tick, { type: 'checkbox', checked: !r.reason });
     tick.setAttribute('aria-label', r.item + ', ' + cadMoney(r.amount, 2));
-    const type = el('select', '', ...[...(r.type ? [] : [['', t('Category')]]), ...Object.keys(EXPENSE_TYPES).map((k) => [k, expenseTypeName(k)])].map(([v, label]) => new Option(label, v)));
+    // The phone's own list opens on tap; what is seen is the category with its icon.
+    const type = el('select', '', ...[...(r.type ? [] : [['', t('Choose the category')]]), ...Object.keys(EXPENSE_TYPES).map((k) => [k, expenseTypeName(k)])].map(([v, label]) => new Option(label, v)));
     type.value = r.type || '';
     type.setAttribute('aria-label', t('Category') + ', ' + r.item);
-    const box = el('div', 'purchase', tick, el('div', '', row(r.item, cadMoney(r.amount, 2), 'name'),
-      el('div', 'row', el('span', 'sub', r.date.toLocaleDateString(Language.local(), { day: 'numeric', month: 'short' }) + (r.reason ? ' · ' + t(r.reason) : '')), type)));
+    const shown = el('span', 'shown');
+    const category = el('span', 'chip category', shown, strokes(['M7 10l5 5 5-5'], 'arrow'), type);
+    const individual = button(t('Individual'), 'chip', () => { individual.setAttribute('aria-pressed', individual.getAttribute('aria-pressed') !== 'true'); check(); });
+    individual.prepend(strokes(['M12 11.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M4.5 20.5c0-4 3.3-6 7.5-6s7.5 2 7.5 6']));
+    individual.setAttribute('aria-pressed', 'false');
+    individual.setAttribute('aria-label', t('Individual expense') + ', ' + r.item);
+    const chips = el('div', 'chips', category, ...(withIndividual ? [individual] : []));
+    const box = el('div', 'purchase', el('label', '', tick, el('span', 'text', row(r.item, cadMoney(r.amount, 2), 'name'), el('span', 'sub', dayOf(r) + (r.reason ? ' · ' + t(r.reason) : '')))), chips);
     tick.onchange = () => check();
     // One choice is enough for every purchase at the same new store.
     type.onchange = () => { list.filter((o) => !o.typeChoice.value && storeKey(o.item) === storeKey(r.item)).forEach((o) => { o.typeChoice.value = type.value; }); check(); };
-    return { ...r, tick, typeChoice: type, box };
+    return { ...r, tick, typeChoice: type, individual, category, shown, chips, box };
   });
+  const isOwn = (r) => r.individual.getAttribute('aria-pressed') === 'true';
   const chosen = () => list.filter((r) => r.tick.checked);
   const check = () => {
-    list.forEach((r) => { r.box.classList.toggle('off', !r.tick.checked); r.typeChoice.hidden = !r.tick.checked; });
+    list.forEach((r) => { 
+      const type = r.typeChoice.value;
+      r.box.classList.toggle('off', !r.tick.checked);
+      r.chips.hidden = !r.tick.checked;
+      r.category.classList.toggle('missing', !type);
+      r.shown.replaceChildren(...(type ? [expenseIcon(type)] : []), type ? expenseTypeName(type) : t('Category'));
+    });
     const picked = chosen();
     const missing = picked.filter((r) => !r.typeChoice.value).length;
     summary.textContent = t(picked.length === 1 ? '{0} purchase, {1}' : '{0} purchases, {1}', picked.length, cadMoney(sumAmounts(picked), 2));
+    const own = picked.filter(isOwn);
+    ownSummary.textContent = own.length ? t('{0} individual: 100% for {1}, outside the split', cadMoney(sumAmounts(own), 2), person) : withIndividual ? t('Tap Individual on what is only for {0}. The rest is split.', person) : '';
     status.textContent = missing ? t(missing === 1 ? '{0} purchase still needs a category.' : '{0} purchases still need a category.', missing) : '';
     save.textContent = t(picked.length === 1 ? 'Add {0} expense' : 'Add {0} expenses', picked.length);
     save.disabled = !picked.length || missing > 0;
   };
   const add = async () => {
     const picked = chosen();
-    const entries = picked.map((r) => ({ Type: r.typeChoice.value, Item: r.item, Value: r.amount, Person: person, Date: toDateNumber(toDateInput(r.date)), [INDIVIDUAL]: '' }));
-    const controls = [save, ...list.flatMap((r) => [r.tick, r.typeChoice])].filter((c) => !c.disabled);
+    const entries = picked.map((r) => ({ Type: r.typeChoice.value, Item: r.item, Value: r.amount, Person: person, Date: toDateNumber(toDateInput(r.date)), ...(canBeIndividual ? { [INDIVIDUAL]: isOwn(r) ? 'Yes' : '' } : {}) }));
+    const controls = [save, ...list.flatMap((r) => [r.tick, r.typeChoice, r.individual])].filter((c) => !c.disabled);
     controls.forEach((c) => { c.disabled = true; });
     status.textContent = t('Saving to the sheet…');
     try {
@@ -211,8 +233,10 @@ function reviewStatements(found, person, back) {
   };
   const close = button('×', 'close', () => dialog.close());
   close.setAttribute('aria-label', t('Close'));
+  const leftOut = negatives.length ? [el('details', 'leftOut', el('summary', '', t(negatives.length === 1 ? '{0} payment or refund left out' : '{0} payments and refunds left out', negatives.length)),
+    ...negatives.map((p) => row(dayOf(p) + ' · ' + p.item, cadMoney(p.amount, 2), 'sub')))] : [];
   check();
-  dialog.replaceChildren(el('div', 'entry', el('div', 'top', el('h2', '', t('Review the purchases of {0}', person)), close), summary,
-    el('div', 'purchases', ...list.map((r) => r.box)), status, save, button(t('Choose another file'), 'action', back)));
+  dialog.replaceChildren(el('div', 'entry', el('div', 'top', el('h2', '', t('Review the purchases of {0}', person)), close), summary, ownSummary,
+    el('div', 'purchases', ...list.map((r) => r.box)), ...leftOut, status, save, button(t('Choose another file'), 'action', back)));
   dialog.scrollTop = 0;
 }
