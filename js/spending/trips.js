@@ -8,15 +8,18 @@ const TRIP_TYPES = {
   Flights: ['Flights', 'Passagens', 1, true], Lodging: ['Lodging', 'Hospedagem', 2, true], Transportation: ['Transportation', 'Transporte', 3, false],
   Food: ['Food', 'Alimentação', 4, false], Activities: ['Activities', 'Passeios', 6, false], Other: ['Other', 'Outros', 5, false],
 };
+// Other names that may be in the sheet; on a trip, food includes restaurants.
+const TRIP_ALIASES = { Grocery: 'Food', Groceries: 'Food', Car: 'Transportation' };
 const TRIP_ICONS = {
   Flights: ['M10.5 13.5L3 11l1.5-1.5 7 .5L16 5.5c1-1 2.6-1.4 3.3-.8.6.7.2 2.3-.8 3.3L14 12.5l.5 7L13 21z', 'M8 15l-3 3'],
   Lodging: ['M3 5v14', 'M3 16h18v3', 'M21 16v-3a3 3 0 0 0-3-3h-7v6', 'M7 12v.01'],
   Transportation: EXPENSE_ICONS.Transportation,
-  Food: EXPENSE_ICONS.Food,
+  Food: ['M7 3v18', 'M4 3v5a3 3 0 0 0 6 0V3', 'M17 21v-7h-2.5V7c0-2.5 1-4 2.5-4z'],
   Activities: ['M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z', 'M15.5 8.5l-2 5-5 2 2-5z'],
   Other: EXPENSE_ICONS.Other,
 };
-const TRIP_COLUMNS = ['Trip', 'Date', 'End'];
+const TRIP_COLUMNS = ['Trip', 'Date', 'End', 'Budget'];
+const YEAR_COLUMNS = ['Year', 'Budget'];
 const ITEM_COLUMNS = ['Trip', 'Type', 'Item', 'Value', 'Person', 'Date', 'Individual'];
 const tripTypeName = (type) => TRIP_TYPES[type][Language.current === 'pt' ? 1 : 0];
 const tripIcon = (type) => strokes(TRIP_ICONS[type], 'expenseIcon c' + TRIP_TYPES[type][2]);
@@ -31,11 +34,11 @@ const shortDay = (date) => date.toLocaleDateString(Language.local(), { day: 'num
 
 async function readTrips(token) {
   const range = (...tabs) => '/values:batchGet?' + new URLSearchParams([['valueRenderOption', 'UNFORMATTED_VALUE'], ...tabs.map((a) => ['ranges', "'" + a + "'"])]);
-  const [trips, household] = await Promise.all([requestSheet(token, range('Trips', 'Items'), {}, CONFIG.trips), requestSheet(token, range('Aggregate', 'Trips'), {}, CONFIG.spending)]);
+  const [trips, household] = await Promise.all([requestSheet(token, range('Trips', 'Items', 'Budgets'), {}, CONFIG.trips), requestSheet(token, range('Aggregate', 'Trips'), {}, CONFIG.spending)]);
   return buildTrips(...[...trips.valueRanges, ...household.valueRanges].map((r) => r.values || []));
 }
 
-function buildTrips(tripRows, itemRows, aggregate, averages) {
+function buildTrips(tripRows, itemRows, yearRows, aggregate, averages) {
   const warnings = [];
   const shares = readTab(aggregate, 'Aggregate', ['Person', 'Proportion'], warnings).map((l) => ({ name: cellText(l.Person), share: cellNumber(l.Proportion) }))
     .filter((l) => l.name && l.share !== null);
@@ -47,7 +50,7 @@ function buildTrips(tripRows, itemRows, aggregate, averages) {
     if (!date || !cellText(l.Trip)) { skipped++; return []; }
     const end = dateFromSheet(l.End);
     if (end && end < date) warnings.push(['The end date of {0} is before the start, so there is no cost per day.', cellText(l.Trip)]);
-    return [{ name: cellText(l.Trip), date, end: end && end >= date ? end : null, month: monthOf(date), items: [], row: l._row, raw: rawOf(l, TRIP_COLUMNS) }];
+    return [{ name: cellText(l.Trip), date, end: end && end >= date ? end : null, month: monthOf(date), year: date.getFullYear(), budget: Math.max(0, cellNumber(l.Budget) || 0), items: [], row: l._row, raw: rawOf(l, TRIP_COLUMNS) }];
   }).sort((a, b) => a.date - b.date || a.row - b.row);
   if (skipped) warnings.push(['Trips with no name or date, left out: {0}', skipped]);
   let lost = 0;
@@ -55,18 +58,19 @@ function buildTrips(tripRows, itemRows, aggregate, averages) {
     const trip = trips.find((v) => sameName(v.name, cellText(l.Trip)));
     const amount = cellNumber(l.Value);
     if (!trip || amount === null) { lost++; return; }
-    const type = currentType(cellText(l.Type));
+    const type = Object.hasOwn(TRIP_ALIASES, cellText(l.Type)) ? TRIP_ALIASES[cellText(l.Type)] : cellText(l.Type);
     const date = dateFromSheet(l.Date);
     trip.items.push({ trip, month: monthOf(date || trip.date), type: Object.hasOwn(TRIP_TYPES, type) ? type : 'Other', item: cellText(l.Item), amount, person: cellText(l.Person), date,
       individual: /^yes$/i.test(cellText(l.Individual)), row: l._row, raw: rawOf(l, ITEM_COLUMNS) });
   });
   if (lost) warnings.push(['Trip expenses with no trip or value, left out: {0}', lost]);
   trips.forEach((v) => { v.total = sumAmounts(v.items); });
+  const budgets = new Map(readTab(yearRows, 'Budgets', YEAR_COLUMNS, warnings).map((l) => [cellNumber(l.Year), cellNumber(l.Budget)]).filter(([year, v]) => Number.isInteger(year) && v > 0));
   // The spreadsheet needs permission to read the trips; until then the cell holds an error.
   if (shares.length && averages.slice(1, shares.length + 1).some((l) => cellNumber(l[1]) === null)) {
     warnings.push(['Trips are not in the average or the goal yet: the Trips tab of the spending sheet still needs access.']);
   }
-  return { trips, shares, warnings };
+  return { trips, shares, warnings, budgets };
 }
 
 // How much of an item is this person's, whoever paid it.
@@ -113,7 +117,7 @@ function renderTrips() {
   if (!data.trips.length) return box.replaceChildren(...top, el('p', 'sub', t('No trips yet.')), button(t('Add trip'), 'action', () => openTrip()));
   const trip = currentTrip();
   state.trip = trip.name;
-  box.replaceChildren(...top, ...(state.section.trips === 'compare' ? compareTrips(data) : tripDetails(data, trip)));
+  box.replaceChildren(...top, ...({ year: yearOfTrips, compare: compareTrips }[state.section.trips] || tripDetails)(data, trip));
 }
 
 // Opens the Trips screen on this trip.
@@ -164,10 +168,11 @@ function tripDetails({ trips, shares }, trip) {
     document.querySelector('#trips [data-share="' + p.type + '"]')?.focus({ preventScroll: true });
   };
   const summary = el('div', 'box tripSummary',
+    ...(trip.budget ? [el('div', 'tripBudget ' + budgetTone(trip.total, trip.budget, isAhead(trip)), row(t('Trip budget'), Math.floor(share(trip.total, trip.budget) * 100 + 1e-9) + '%', 'name'), budgetTrack(trip.total, trip.budget), budgetLine(trip.total, trip.budget))] : []),
     types.length ? el('div', 'donut withMarks', ...donutParts(types, selected, open, tripTypeName, tripIcon, t('Total'))) : el('p', 'sub', t('No expenses on this trip yet.')),
     el('div', 'tripPeople', ...shares.map((p) => row(p.name, cadMoney(tripAmount(trip, null, p, shares), 2), 'name')),
       ...(days ? [row(t('Cost per day') + ' · ' + daysText(days), cadMoney(trip.total / days, 2), 'perDay')] : [])),
-    el('div', 'tripActions', button(t('Edit trip'), 'action soft', () => openTrip(trip)), button(t('Add trip'), 'action soft', () => openTrip())));
+    button(t('Edit trip'), 'action soft', () => openTrip(trip)));
   const list = el('div', 'box', ...Object.keys(TRIP_TYPES).map((type) => {
     const v = tripAmount(trip, type);
     const items = trip.items.filter((i) => i.type === type).sort((a, b) => (b.date || 0) - (a.date || 0) || b.row - a.row);
@@ -188,35 +193,175 @@ function tripDetails({ trips, shares }, trip) {
       el('div', 'sub', [...(g.date ? [shortDay(g.date)] : []), g.person || t('No payer'), ...(g.individual ? [t('Individual')] : [])].join(' · '))])),
       button('+ ' + t('Add expense'), 'item action addItem', () => openItem(null, type)))] : []));
   }));
-  return [el('div', 'twoColumns', el('div', '', el('div', 'monthBar', heading), summary), el('div', '', el('h2', '', t('Categories')), list))];
+  const back = button(t('Trips in {0}', trip.year), 'action backLink', () => { state.tripYear = trip.year; state.tripNotice = null; goToSection('year'); });
+  return [back, el('div', 'twoColumns', el('div', '', el('div', 'monthBar', heading), summary), el('div', '', el('h2', '', t('Categories')), list))];
 }
 
-// One bar per trip, newest first, on the same scale. Tapping the name opens the trip.
+// ---- The year: every trip together, against the budget ----
+
+const budgetText = (v) => fmt(v, Number.isInteger(v) ? 0 : 2);
+const isAhead = (trip) => (trip.end || trip.date) >= new Date(new Date().toDateString());
+// Orange only warns while there is still something to decide; a finished trip is either within the budget or over it.
+const budgetTone = (spent, budget, open) => (spent > budget ? 'over' : open && spent >= budget * NEAR ? 'near' : 'within');
+// The full bar is the budget of that trip, so a cheap trip is as easy to read as an expensive one.
+function budgetTrack(spent, budget) {
+  const fill = el('i');
+  fill.style.width = Math.max(0, Math.min(1, share(spent, budget))) * 100 + '%';
+  const track = el('div', 'track', fill);
+  track.setAttribute('role', 'img');
+  track.setAttribute('aria-label', t('{0}% of the budget of {1}', Math.floor(share(spent, budget) * 100 + 1e-9), cadMoney(budget)));
+  return track;
+}
+const budgetLine = (spent, budget) => row(el('span', spent > budget ? 'down' : '', t(spent > budget ? '{0} over the budget' : '{0} remaining', cadMoney(Math.abs(budget - spent)))), t('Budget {0}', cadMoney(budget)), 'sub');
+
+function whenText(trip) {
+  const today = new Date(new Date().toDateString());
+  const wait = Math.round((trip.date - today) / 864e5);
+  const dates = new Intl.DateTimeFormat(Language.local(), { day: 'numeric', month: 'short' }).formatRange(trip.date, trip.end || trip.date);
+  return [dates, ...(tripDays(trip) ? [daysText(tripDays(trip))] : []), ...(wait > 0 ? [wait === 1 ? t('tomorrow') : t('in {0} days', wait)] : isAhead(trip) ? [t('happening now')] : [])].join(' · ');
+}
+
+function yearOfTrips({ trips, shares, budgets }) {
+  const thisYear = new Date().getFullYear();
+  const years = [...new Set([...trips.map((v) => v.year), ...budgets.keys(), thisYear])].sort();
+  const year = years.includes(state.tripYear) ? state.tripYear : thisYear;
+  const k = years.indexOf(year);
+  const arrow = (sign, label, to) => {
+    const b = button(sign, 'arrow', () => { state.tripYear = to; state.yearType = state.tripNotice = null; renderTrips(); animateCharts('#trips'); });
+    b.setAttribute('aria-label', t(label));
+    b.disabled = !to;
+    return b;
+  };
+  const heading = el('div', 'month', arrow('‹', 'Previous year', years[k - 1]), el('div', 'tripName name', String(year)), arrow('›', 'Next year', years[k + 1]));
+  const list = trips.filter((v) => v.year === year);
+  const spent = sumAmounts(list.map((v) => ({ amount: v.total })));
+  const planned = list.reduce((s, v) => s + v.budget, 0);
+  const budget = budgets.get(year) || planned;
+  // What is still free: each trip takes its budget, or what it already cost if that is more.
+  const free = budget - list.reduce((s, v) => s + Math.max(v.budget, v.total), 0);
+
+  const now = new Date();
+  const since = monthOf(new Date(now.getFullYear(), now.getMonth() - 11, 1));
+  const lastTwelveMonths = sumAmounts(tripSpending().filter((g) => g.month >= since && g.month <= monthOf(now)));
+
+  const box = el('div', 'box block overview');
+  if (budget) {
+    box.classList.add(budgetTone(spent, budget, list.some(isAhead)));
+    box.append(el('div', 'row headline', el('div', 'total', cadMoney(spent)), el('div', '', el('div', 'usage', Math.floor(share(spent, budget) * 100 + 1e-9) + '%'), el('div', 'sub', t('of the budget')))),
+      budgetTrack(spent, budget), row(el('span', 'name' + (spent > budget ? ' down' : ''), t(spent > budget ? '{0} over the budget' : '{0} remaining', cadMoney(Math.abs(budget - spent)))), t('Budget {0}', cadMoney(budget))));
+  } else box.append(el('div', 'total', cadMoney(spent)), el('p', 'sub', t('No budget for {0} yet.', year)));
+  box.append(el('div', 'tripPeople', ...shares.map((p) => row(p.name, cadMoney(list.reduce((s, v) => s + tripAmount(v, null, p, shares), 0)))),
+    row(t('Paid in the last 12 months'), cadMoney(lastTwelveMonths), 'perDay')),
+  button(t(budget ? 'Edit budget' : 'Set budget'), 'action soft', () => openBudget(year, list, budgets)));
+
+  const cards = list.map((trip) => {
+    const b = button('', 'header tappable ' + (trip.budget ? 'tripBudget ' + budgetTone(trip.total, trip.budget, isAhead(trip)) : ''), () => { state.trip = trip.name; state.tripType = null; state.openTripTypes.clear(); goToSection('trip'); });
+    b.append(row(trip.name, cadMoney(trip.total), 'name'), el('div', 'sub', whenText(trip)),
+      ...(trip.budget ? [budgetTrack(trip.total, trip.budget), budgetLine(trip.total, trip.budget)] : [el('div', 'sub', t('No budget'))]));
+    return el('div', 'group', b);
+  });
+  const freeRow = budget && list.length ? [el('div', 'group block', row(t(free < 0 ? 'Trips go over the year by' : 'Free for other trips'), cadMoney(Math.abs(free)), 'name' + (free < 0 ? ' down' : '')))] : [];
+
+  const types = Object.keys(TRIP_TYPES).map((type) => ({ type, amount: list.reduce((s, v) => s + tripAmount(v, type), 0), color: 'c' + TRIP_TYPES[type][2] })).filter((p) => p.amount > 0).sort((a, b) => b.amount - a.amount);
+  const selected = types.find((p) => p.type === state.yearType);
+  const open = (p) => {
+    state.yearType = p === selected ? null : p.type;
+    renderTrips();
+    document.querySelector('#trips [data-share="' + p.type + '"]')?.focus({ preventScroll: true });
+  };
+  return [el('div', 'twoColumns', el('div', '', el('div', 'monthBar', heading), box,
+    ...(types.length ? [el('h2', 'wideOnly', t('By category')), el('div', 'box donut withMarks wideOnly', ...donutParts(types, selected, open, tripTypeName, tripIcon, t('Total')))] : [])),
+  el('div', '', el('h2', '', t('Trips')), list.length ? el('div', 'box', ...cards, ...freeRow) : el('p', 'sub', t('No trips in {0}.', year)),
+    button('+ ' + t('Add trip'), 'action soft', () => openTrip()),
+    ...(types.length ? [el('h2', 'narrowOnly', t('By category')), el('div', 'box donut withMarks narrowOnly', ...donutParts(types, selected, open, tripTypeName, tripIcon, t('Total')))] : [])))];
+}
+
+// Budget of the year and of each trip in one place, with what is left to share out always in sight.
+function openBudget(year, list, budgets) {
+  const money = (v) => { const e = textInput(v ? budgetText(v) : '', '0'); e.inputMode = 'decimal'; return e; };
+  const before = budgets.get(year) || 0;
+  const whole = money(before);
+  const each = list.map((v) => money(v.budget));
+  const valueOf = (e) => (/^\s*0*\s*$/.test(e.value) ? 0 : parseMoney(e.value)); // null when it is not an amount
+  const status = el('div', 'budgetStatus');
+  const save = el('button', 'signIn', t('Save'));
+  let entry;
+  const check = () => {
+    const values = each.map(valueOf);
+    const total = valueOf(whole);
+    const invalid = [total, ...values].includes(null);
+    const untouched = total === before && values.every((v, i) => v === list[i].budget);
+    const sum = values.reduce((s, v, i) => s + Math.max(v || 0, list[i].total), 0); // same rule as the screen
+    status.replaceChildren(row(t('Committed to the trips'), cadMoney(sum), 'sub'), ...(total ? [row(t(sum > total ? 'Over the year by' : 'Free for other trips'), cadMoney(Math.abs(total - sum)), 'name' + (sum > total ? ' down' : ''))] : [el('p', 'sub', t('With no amount for the year, the sum of the trips counts.'))]));
+    save.disabled = invalid || untouched;
+  };
+  [whole, ...each].forEach((e) => { e.oninput = check; });
+  tripDialog(t('Budget for {0}', year), (notice) => [el('div', 'grid', tripField(t('Whole year, in CAD'), whole, true)),
+    ...(list.length ? [el('div', 'budgetList', ...list.map((v, i) => el('label', 'budgetRow', el('span', '', el('span', 'name', v.name), el('span', 'sub', v.total ? t('{0} spent', cadMoney(v.total)) : t('nothing spent yet'))), each[i])))] : []),
+    status, notice, save],
+  (token) => {
+    entry = { total: valueOf(whole), changes: list.map((trip, i) => ({ trip, to: valueOf(each[i]) })).filter((c) => c.to !== c.trip.budget) };
+    return saveBudgets(token, year, before, entry.total, entry.changes);
+  },
+  () => {
+    state.tripYear = year;
+    const { total, changes } = entry;
+    notifyTrip(t('Budget for {0} saved.', year), () => {
+      const now = changes.map(({ trip }) => ({ trip: state.trips.trips.find((v) => v.row === trip.row && v.name === trip.name), to: trip.budget }));
+      if (now.some((c) => !c.trip)) throw errorT('The sheet has changed since it was last read. Nothing was saved: tap Refresh and try again.');
+      return saveBudgets(tokenOrError(), year, total, before, now);
+    });
+  });
+  check();
+}
+
+// Writes the year and the trips in one request, only if nothing else changed them since they were read. Zero leaves the budget empty.
+async function saveBudgets(token, year, from, to, changes) {
+  const [trips, years] = await Promise.all([prepareExpense(token, null, null, 'Trips'), prepareExpense(token, null, null, 'Budgets')]);
+  const saved = years.rows.find((l) => cellNumber(l.Year) === year);
+  const sameTrip = ({ trip }) => trips.rows.some((l) => l._row === trip.row && TRIP_COLUMNS.every((c) => l[c] === trip.raw[c]));
+  if ((cellNumber(saved?.Budget) || 0) !== from || !changes.every(sameTrip)) {
+    throw errorT('The sheet has changed since it was last read. Nothing was saved: tap Refresh and try again.');
+  }
+  const ofYear = to === from ? [] : saved ? cellUpdates(years, saved._row, saved, { ...saved, Budget: to || '' }, 'Budgets') : [appendRows(years, [{ Year: year, Budget: to }], 'Budgets')];
+  await sendExpense(token, [...ofYear, ...changes.flatMap(({ trip, to: v }) => cellUpdates(trips, trip.row, trip.raw, { ...trip.raw, Budget: v || '' }, 'Trips'))], 'Trips');
+}
+
+// ---- Compare ----
+
+// Every bar has the full width and shows how that trip was spent; the size of each trip is in the numbers and in the order.
 function compareTrips({ trips, shares }) {
   const person = shares.find((p) => p.name === state.tripPerson);
-  const people = el('div', 'options periods', ...[['', t('Total')], ...shares.map((p) => [p.name, p.name])].map(([k, label]) => {
+  const pills = (key, options, className) => el('div', 'options ' + className, ...options.map(([k, label]) => {
     const b = button(label, '', () => {
-      state.tripPerson = k;
+      state[key] = k;
       renderTrips();
       animateCharts('#trips');
-      document.querySelector('#trips [data-person="' + CSS.escape(k) + '"]')?.focus({ preventScroll: true });
+      document.querySelector('#trips [data-' + (key === 'tripSort' ? 'sort' : 'person') + '="' + CSS.escape(k) + '"]')?.focus({ preventScroll: true });
     });
-    b.dataset.person = k;
-    b.setAttribute('aria-pressed', (person?.name || '') === k);
+    b.dataset[key === 'tripSort' ? 'sort' : 'person'] = k;
+    b.setAttribute('aria-pressed', (key === 'tripSort' ? state.tripSort : person?.name || '') === k);
     return b;
   }));
-  const totals = new Map(trips.map((v) => [v, tripAmount(v, null, person, shares)]));
-  const largest = Math.max(...totals.values());
-  const used = Object.keys(TRIP_TYPES).filter((type) => trips.some((v) => tripAmount(v, type) > 0));
-  const bars = [...trips].reverse().map((trip) => {
-    const b = button('', 'tappable', () => { state.trip = trip.name; state.openTripTypes.clear(); goToSection('trip'); });
-    b.append(row(trip.name, cadMoney(totals.get(trip)), 'name'), el('div', 'sub', [tripMonth(trip), ...(tripDays(trip) ? [daysText(tripDays(trip)), t('{0} per day', cadMoney(totals.get(trip) / tripDays(trip)))] : [])].join(' · ')));
-    return el('div', 'tripBar', b, tripBar(trip, largest, person, shares));
+  const rows = trips.map((trip) => { const total = tripAmount(trip, null, person, shares); return { trip, total, perDay: tripDays(trip) && total ? total / tripDays(trip) : null }; }).filter((v) => v.total > 0);
+  if (!rows.length) return [el('p', 'sub', t('No expenses on the trips yet.'))];
+  const order = { recent: (a, b) => b.trip.date - a.trip.date, cost: (a, b) => b.total - a.total, perDay: (a, b) => (b.perDay || 0) - (a.perDay || 0) }[state.tripSort];
+  const timed = rows.filter((v) => v.perDay);
+  const averageDay = timed.length ? timed.reduce((s, v) => s + v.total, 0) / timed.reduce((s, v) => s + tripDays(v.trip), 0) : null;
+  const used = Object.keys(TRIP_TYPES).filter((type) => rows.some((v) => tripAmount(v.trip, type, person, shares) > 0));
+  const byDay = state.tripSort === 'perDay';
+  const cards = [...rows].sort(order).map(({ trip, total, perDay }) => {
+    const b = button('', 'header tappable', () => { state.trip = trip.name; state.tripType = null; state.openTripTypes.clear(); goToSection('trip'); });
+    const main = Object.keys(TRIP_TYPES).map((type) => [type, share(tripAmount(trip, type, person, shares), total)]).sort((a, c) => c[1] - a[1]).filter(([, v]) => v > 0).slice(0, 2);
+    const day = perDay ? t('{0} per day', cadMoney(perDay)) : t('no end date');
+    b.append(row(trip.name, byDay ? day : cadMoney(total), 'name'), row(tripMonth(trip, { month: 'short', year: 'numeric' }) + (tripDays(trip) ? ' · ' + daysText(tripDays(trip)) : ''), byDay ? cadMoney(total) : day, 'sub'),
+      tripBar(trip, total, person, shares), el('div', 'sub', main.map(([type, v]) => tripTypeName(type) + ' ' + pct(v, 0)).join(' · ')));
+    return el('div', 'group tripShare', b);
   });
-  const average = [...totals.values()].reduce((s, v) => s + v, 0) / trips.length;
-  return [el('div', 'narrow', el('h2', '', t('Cost of each trip')), ...(shares.length > 1 ? [people] : []),
-    el('div', 'box block', ...bars, el('div', 'tripLegend sub', ...used.map((type) => el('span', '', el('i', 'dot c' + TRIP_TYPES[type][2]), tripTypeName(type)))),
-      ...(trips.length > 1 ? [row(t('Average per trip'), cadMoney(average), 'average')] : [])))];
+  return [el('div', 'narrow', el('div', 'scroller', pills('tripSort', [['recent', t('Most recent')], ['cost', t('Highest cost')], ['perDay', t('Cost per day')]], 'periods')),
+    ...(shares.length > 1 ? [pills('tripPerson', [['', t('Total')], ...shares.map((p) => [p.name, p.name])], 'periods')] : []),
+    el('div', 'box', el('div', 'block', el('div', 'tripLegend sub', ...used.map((type) => el('span', '', el('i', 'dot c' + TRIP_TYPES[type][2]), tripTypeName(type))))), ...cards,
+      ...(rows.length > 1 ? [el('div', 'group block', row(t('Average per trip'), cadMoney(rows.reduce((s, v) => s + v.total, 0) / rows.length)), ...(averageDay ? [row(t('Average per day'), cadMoney(averageDay))] : []))] : [])))];
 }
 
 // Shows what was done, with the option to undo.
@@ -356,21 +501,25 @@ function openTrip(trip) {
   const name = textInput(trip?.name || '', t('Where to?'));
   const date = dateInput(trip?.date || new Date());
   const end = dateInput(trip?.end);
+  const budget = textInput(trip?.budget ? budgetText(trip.budget) : '', '0');
+  budget.inputMode = 'decimal';
+  const budgetBefore = budget.value;
   // A date that was not touched stays exactly as it is in the sheet.
   const dateOf = (input, before, raw) => (trip && input.value === (before ? toDateInput(before) : '') ? raw : input.value ? toDateNumber(input.value) : '');
-  const readForm = () => ({ Trip: name.value.trim(), Date: dateOf(date, trip?.date, trip?.raw.Date), End: dateOf(end, trip?.end, trip?.raw.End) });
+  const readForm = () => ({ Trip: name.value.trim(), Date: dateOf(date, trip?.date, trip?.raw.Date), End: dateOf(end, trip?.end, trip?.raw.End),
+    Budget: trip && budget.value === budgetBefore ? trip.raw.Budget : budget.value.trim() ? parseMoney(budget.value) : '' });
   const save = el('button', 'signIn', t(trip ? 'Save' : 'Add trip'));
   const hint = el('p', 'sub');
   const check = () => {
     const entry = readForm();
     end.min = date.value;
-    hint.textContent = tripProblem(entry.Trip, date.value, trip) || (end.value && end.value < date.value ? t('The end date is before the start.') : '');
+    hint.textContent = tripProblem(entry.Trip, date.value, trip) || (end.value && end.value < date.value ? t('The end date is before the start.') : '') || (budget.value.trim() && !(parseMoney(budget.value) >= 0) ? t('Check the budget.') : '');
     save.disabled = Boolean(hint.textContent || (trip && TRIP_COLUMNS.every((c) => entry[c] === trip.raw[c])));
   };
-  name.oninput = date.oninput = end.oninput = check;
+  name.oninput = date.oninput = end.oninput = budget.oninput = check;
   let entry;
   const form = tripDialog(t(trip ? 'Edit trip' : 'Add trip'), (notice) => [
-    el('div', 'grid', tripField(t('Trip'), name, true), tripField(t('Start date'), date), tripField(t('End date'), end)), hint, notice, save,
+    el('div', 'grid', tripField(t('Trip'), name, true), tripField(t('Start date'), date), tripField(t('End date'), end), tripField(t('Budget, in CAD (optional)'), budget, true)), hint, notice, save,
     ...(trip ? [button(t('Delete trip'), 'deleteButton', () => confirmDeleteTrip(trip, form))] : [])],
   (token) => {
     entry = readForm();
@@ -462,7 +611,7 @@ const confirmDeleteTrip = (trip, form) => confirmTripDelete(form, t('Delete this
 // ---- Moving an expense from the Spending screen to a trip ----
 
 const NEW_TRIP = ' '; // not a possible name: names are trimmed
-const TYPE_IN_TRIP = { Food: 'Food', Transportation: 'Transportation' };
+const TYPE_IN_TRIP = { Grocery: 'Food', Transportation: 'Transportation' };
 
 // Replaces the expense form. The payer, date and individual mark go along, so the settlement only changes if the split does.
 function openMove(expense, form) {

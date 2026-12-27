@@ -1,8 +1,8 @@
 // Expense form: inserts, updates or deletes a row in the Expenses tab. Settlement payments go to the Paid tab.
-// trips.js writes with the same functions to the Trips and Items tabs, in the CONFIG.trips spreadsheet.
+// trips.js writes with the same functions to the Trips, Items and Budgets tabs, in the CONFIG.trips spreadsheet.
 const EXPENSE_COLUMNS = ['Type', 'Item', 'Value', 'Person', 'Date'];
 const PAYMENT_COLUMNS = ['Person', 'Item', 'Value', 'Date'];
-const TAB_COLUMNS = { Trips: TRIP_COLUMNS, Items: ITEM_COLUMNS };
+const TAB_COLUMNS = { Trips: TRIP_COLUMNS, Items: ITEM_COLUMNS, Budgets: YEAR_COLUMNS };
 const spreadsheetFor = (tab) => (TAB_COLUMNS[tab] ? CONFIG.trips : CONFIG.spending);
 const columnsFor = (tab) => TAB_COLUMNS[tab] || (tab === 'Paid' ? PAYMENT_COLUMNS : state.spending?.canBeIndividual ? [...EXPENSE_COLUMNS, INDIVIDUAL] : EXPENSE_COLUMNS);
 const twoDigits = (n) => String(n).padStart(2, '0');

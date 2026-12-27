@@ -1,10 +1,10 @@
 // Spending screen: reads the CONFIG.spending spreadsheet, shared by two people, always in CAD. expense-form.js does the writing.
 const EXPENSE_TYPES = {
-  Housing: ['Housing', 'Moradia', 1], Food: ['Food', 'Alimentação', 2], Transportation: ['Transportation', 'Transporte', 3],
+  Housing: ['Housing', 'Moradia', 1], Grocery: ['Grocery', 'Mercado', 2], Transportation: ['Transportation', 'Transporte', 3],
   Utilities: ['Utilities', 'Contas', 4], Other: ['Other', 'Outros', 5],
 };
 // Names the categories had before; a row that still has one counts in the new category.
-const OLD_TYPES = { House: 'Housing', Groceries: 'Food', Car: 'Transportation' };
+const OLD_TYPES = { House: 'Housing', Groceries: 'Grocery', Food: 'Grocery', Car: 'Transportation' };
 const currentType = (type) => (Object.hasOwn(OLD_TYPES, type) ? OLD_TYPES[type] : type);
 // Trips come in as one more category of the totals; their items are only on the Trips screen.
 const TRIPS = '(trips)';
@@ -12,7 +12,7 @@ const expenseTypeName = (type) => (type === TRIPS ? t('Trips') : Object.hasOwn(E
 // Each category has an icon in its own color; the ones not listed use the tag.
 const EXPENSE_ICONS = {
   Housing: ['M3 11.5L12 4l9 7.5', 'M5.5 9.5V20h13V9.5', 'M10 20v-5.5h4V20'],
-  Food: ['M7 3v18', 'M4 3v5a3 3 0 0 0 6 0V3', 'M17 21v-7h-2.5V7c0-2.5 1-4 2.5-4z'],
+  Grocery: ['M2.5 4h2.6l2.4 11h10.6l2.2-8H6', 'M9 19.5v.01', 'M17 19.5v.01'],
   Transportation: ['M3.5 17v-4.5L6 6.5h12l2.5 6V17z', 'M3.5 12.5h17', 'M6.5 17v2.5', 'M17.5 17v2.5'],
   Utilities: ['M13 2.5L5 13.5h6l-1 8 8-11h-6z'],
   Other: ['M3.5 3.5h8l9 9-8 8-9-9z', 'M8 8v.01'],
@@ -98,7 +98,7 @@ function settlement(spending, payments, shares, items = []) {
 const SECTIONS = {
   investments: [['overview', 'Overview'], ['assets', 'Assets'], ['plan', 'Planning']],
   spending: [['month', 'Month'], ['history', 'History']],
-  trips: [['trip', 'Trip'], ['compare', 'Compare']],
+  trips: [['year', 'Year'], ['compare', 'Compare']],
 };
 const NAV_ICONS = {
   investments: ['M4 19.5h16', 'M4.5 15l5-5 3.5 3.5 6.5-7', 'M15 6.5h4.5V11'],
@@ -153,10 +153,11 @@ function showScreen() {
   const { screen } = state;
   document.querySelector('main').dataset.screen = screen;
   document.querySelector('main').dataset.section = state.section[screen];
-  $('screens').hidden = $('sections').hidden = false;
+  $('screens').hidden = false;
+  $('sections').hidden = screen === 'trips' && state.section.trips === 'trip'; // one trip has its own way back
   const items = [['investments', 'Investments'], ['spending', 'Spending'], ['trips', 'Trips']].map(([k, label]) => {
     const b = button('', 'navItem', () => {
-      if (k === screen) return scrollTo(0, 0);
+      if (k === screen) return k === 'trips' && state.section.trips === 'trip' ? goToSection('year') : scrollTo(0, 0);
       state.screen = k;
       state.expenseNotice = state.settlementNotice = state.paymentNotice = state.tripNotice = null;
       sessionStorage.setItem('screen', k);
