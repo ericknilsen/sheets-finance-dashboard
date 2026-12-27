@@ -9,4 +9,6 @@ const CONFIG = {
   ],
   spending: '1u_eTSrhJIILvUnUsG3HdtqRZXnDybReUHZAtTehadZw', // household spending, in a separate spreadsheet
   trips: '174I34AMrszNQsDCLGqzor9DTRdr0r_gpFGPww8V2wSI', // trips, one row each, shared by the same people
+  // Apps Script that suggests the category of new stores. It checks the sign-in before answering; without it, the person chooses.
+  categories: 'https://script.google.com/macros/s/AKfycbxlQDZMWalH3g1Zblq6ttKCcFZHk53c_8lNJ0yLGqQ6n-OGiHO2DfpP90Glm25OpxOquw/exec',
 };
