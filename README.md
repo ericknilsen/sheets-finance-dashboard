@@ -81,6 +81,7 @@ A personal dashboard for investments, household spending and trips, designed for
 - Spending of the month by category (housing, grocery, transportation, utilities, other and trips), with a bar showing how much of the limit (70% of income) was used, how much is left, and the average of the last 12 closed months.
 - Spending trend for the last 12 months or by year, in total or for one person, with trips in a color of their own, and a donut with the share of each category.
 - Settlement between two people: who owes, to whom and how much, trips included.
+- From January 2027 on, a split that follows each person's salary in the month, in proportion. Each month asks for both salaries; until they are filled in, the fixed split of the spreadsheet applies. The history shows the split of every month.
 - Individual expenses, which stay out of the split and count only for the person who paid.
 - Adding, editing and deleting expenses and payments.
 
@@ -89,7 +90,7 @@ A personal dashboard for investments, household spending and trips, designed for
 - Every trip of the year in one list, with the total against the budget of the year, what each person pays, the share of each category, and what was paid in the last 12 months.
 - A budget for the year and one for each trip, edited in the same place. Each bar is measured against the budget of its own trip, so a cheap trip is as easy to read as an expensive one.
 - Tapping a trip opens its details.
-- The cost of each trip, with a donut showing the share of each category, and what each person pays: flights and lodging are split in half, everything else follows the household split.
+- The cost of each trip, with a donut showing the share of each category, and what each person pays: everything follows the household split of the month it was paid. Flights and lodging paid before 2027 are split in half.
 - Each category holds its own expenses. An expense entered in Household spending can be moved to a trip, keeping who paid.
 - With an end date, the cost per day, counting the first and the last day.
 - A comparison of how each trip was spent, sorted by date, total cost or cost per day, in total or for one person.
@@ -140,6 +141,7 @@ A second Apps Script, in a project of its own, runs every morning and checks whe
 | Retirement | Compound interest with 26 contributions a year, until the invested amount reaches the goal |
 | Next investment | Split among the classes below target, in the proportion calculated in the `Invest` tab |
 | Settlement | What each person spent on shared expenses, minus their share, plus what they paid the other, minus what they received. Trip expenses with a payer count with their own split |
+| Split of the month | Each salary ÷ both salaries, for expenses dated in that month. Without both salaries, the proportion in the `Aggregate` tab. The `Split` tab repeats this rule for the spreadsheet's own totals and the payday email |
 | Average spending | Last 12 closed months, trips included, each expense in the month of its date |
 | Trips of the year | Every trip that starts in that year, with all its expenses, even the ones paid the year before |
 | Trips paid in the last 12 months | Trip expenses by their own date, the current month included |
