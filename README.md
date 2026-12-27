@@ -81,7 +81,7 @@ A personal dashboard for investments, household spending and trips, designed for
 - Spending of the month by category (housing, grocery, transportation, utilities, other and trips), with a bar showing how much of the limit (70% of income) was used, how much is left, and the average of the last 12 closed months.
 - Spending trend for the last 12 months or by year, in total or for one person, with trips in a color of their own, and a donut with the share of each category.
 - Settlement between two people: who owes, to whom and how much, trips included.
-- From January 2027 on, a split that follows each person's salary in the month, in proportion. Each month asks for both salaries; until they are filled in, the fixed split of the spreadsheet applies. The history shows the split of every month.
+- From January 2027 on, a split in proportion to each person's paycheque. A salary applies from its month on, until someone changes it; without both, the fixed split of the spreadsheet applies. The history shows the split of every month.
 - Individual expenses, which stay out of the split and count only for the person who paid.
 - Adding, editing and deleting expenses and payments.
 - Adding a whole credit card statement at once. The PDF is read on the device, with Mozilla's pdf.js, and never leaves it. Every purchase is shown for review: what is already in the sheet comes unticked, payments and refunds are left out, the category comes from earlier expenses at the same store, and each one can be marked as individual.
@@ -142,7 +142,7 @@ A second Apps Script, in a project of its own, runs every morning and checks whe
 | Retirement | Compound interest with 26 contributions a year, until the invested amount reaches the goal |
 | Next investment | Split among the classes below target, in the proportion calculated in the `Invest` tab |
 | Settlement | What each person spent on shared expenses, minus their share, plus what they paid the other, minus what they received. Trip expenses with a payer count with their own split |
-| Split of the month | Each salary ÷ both salaries, for expenses dated in that month. Without both salaries, the proportion in the `Aggregate` tab. The `Split` tab repeats this rule for the spreadsheet's own totals and the payday email |
+| Split of the month | Each paycheque ÷ both paycheques, with the latest value of each person up to that month in the `Salaries` tab. Without both, the proportion in the `Aggregate` tab. The `Split` tab repeats this rule for the spreadsheet's own totals and the payday email |
 | Average spending | Last 12 closed months, trips included, each expense in the month of its date |
 | Trips of the year | Every trip that starts in that year, with all its expenses, even the ones paid the year before |
 | Trips paid in the last 12 months | Trip expenses by their own date, the current month included |
