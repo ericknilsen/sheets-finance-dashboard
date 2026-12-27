@@ -1,0 +1,218 @@
+// Card statements: reads the PDF on the device, shows every purchase for review, and adds the chosen ones to the Expenses tab.
+// The file never leaves the browser. The category comes from earlier expenses at the same store; for a new one, the person chooses.
+const PDFJS = 'js/vendor/pdfjs/'; // Mozilla's pdf.js, loaded only when a statement is opened
+const MONTHS = { jan: 0, feb: 1, fev: 1, mar: 2, apr: 3, abr: 3, may: 4, mai: 4, jun: 5, jul: 6, aug: 7, ago: 7, sep: 8, set: 8, oct: 9, out: 9, nov: 10, dec: 11, dez: 11 };
+const DAY = String.raw`(?:(?<name>jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s?(?<day>\d{1,2})(?!\d)(?:,?\s(?<year>20\d\d))?|(?<iso>20\d\d-\d\d-\d\d)|(?<a>\d{1,2})\/(?<b>\d{1,2})(?:\/(?<y>20\d\d|\d\d))?(?![\d\/]))`;
+const STARTS_WITH_DAY = new RegExp('^' + DAY, 'i');
+const AMOUNT = /^(?<open>\()?(?<minus>[-−–])?\s?(?:CA?D?)?\$?\s?(?<minus2>[-−–])?(?<n>\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})\)?\s?(?<after>[-−–]|CR)?$/i;
+const PAYMENT = /payment\W*(thank|received)|thank you|paiement|^(online |automatic |auto )?payment\b/i;
+// Categories that some banks print between the store and the amount.
+const BANK_CATEGORIES = /\s+(Retail and Grocery|Restaurants?|Transportation|Home and Office Improvement|Hotel, Entertainment and Recreation|Professional and Financial Services|Health and Education|Personal and Household Expenses|Foreign Currency Transactions)$/i;
+
+async function openPdf(file) {
+  const pdfjs = await import(new URL(PDFJS + 'pdf.min.mjs', document.baseURI).href);
+  pdfjs.GlobalWorkerOptions.workerSrc = new URL(PDFJS + 'pdf.worker.min.mjs', document.baseURI).href;
+  const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false, disableFontFace: true });
+  try {
+    const pdf = await task.promise;
+    const lines = [];
+    for (let n = 1; n <= pdf.numPages; n++) lines.push(...pageLines((await (await pdf.getPage(n)).getTextContent()).items));
+    return lines;
+  } catch (e) {
+    throw errorT(e.name === 'PasswordException' ? '{0} is protected by a password. Save a copy without it and try again.' : 'Could not open {0}. Is it a PDF?', file.name);
+  } finally { task.destroy(); }
+}
+
+// Each line as a list of cells: pieces of text on the same height, joined when they are close to each other.
+function pageLines(items) {
+  const pieces = items.filter((i) => i.str?.trim()).map((i) => ({ text: i.str, x: i.transform[4], y: i.transform[5], end: i.transform[4] + i.width, size: Math.abs(i.transform[3]) || i.height || 8 }));
+  const lines = [];
+  pieces.sort((a, b) => b.y - a.y || a.x - b.x).forEach((p) => {
+    const line = lines.findLast((l) => Math.abs(l.y - p.y) < Math.min(3, p.size * 0.35));
+    if (line) line.pieces.push(p); else lines.push({ y: p.y, pieces: [p] });
+  });
+  return lines.map(({ pieces: list }) => {
+    const cells = [];
+    let last;
+    list.sort((a, b) => a.x - b.x).forEach((p) => {
+      const gap = last ? p.x - last.end : Infinity;
+      if (gap > p.size * 0.9) cells.push(p.text);
+      else cells[cells.length - 1] += (gap > p.size * 0.15 && !/\s$/.test(cells[cells.length - 1]) ? ' ' : '') + p.text;
+      last = p;
+    });
+    return cells.map((c) => c.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  });
+}
+
+function dayParts(text) {
+  const m = STARTS_WITH_DAY.exec(text);
+  if (!m) return null;
+  const g = m.groups;
+  let year = g.year || g.y; let month; let day;
+  if (g.iso) [year, month, day] = g.iso.split('-').map(Number);
+  else if (g.name) { month = MONTHS[g.name.toLowerCase()] + 1; day = Number(g.day); }
+  else if (Number(g.a) > 12) { month = Number(g.b); day = Number(g.a); } else { month = Number(g.a); day = Number(g.b); }
+  if (!(month >= 1 && month <= 12 && day >= 1 && day <= 31)) return null;
+  year = year ? Number(year) + (Number(year) < 100 ? 2000 : 0) : null;
+  return { year, month, day, rest: text.slice(m[0].length).trim() };
+}
+
+function amountOf(text) {
+  const g = AMOUNT.exec(text)?.groups;
+  return g ? Number(g.n.replace(/,/g, '')) * (g.open || g.minus || g.minus2 || g.after ? -1 : 1) : null;
+}
+
+// The latest full date printed on the statement, to find out the year of "DEC 14".
+function statementDate(lines) {
+  const limit = Date.now() + 60 * 864e5;
+  const found = lines.flatMap((l) => [...l.join(' ').matchAll(new RegExp('\\b' + DAY, 'gi'))]).map((m) => dayParts(m[0])).filter((p) => p?.year).map((p) => new Date(p.year, p.month - 1, p.day)).filter((d) => d <= limit);
+  return found.length ? new Date(Math.max(...found)) : new Date();
+}
+
+// Lines that start with a date and have an amount. Numbers of card, account or reference are taken out of the store name.
+function purchasesIn(lines) {
+  const last = statementDate(lines);
+  return lines.flatMap((cells) => {
+    const start = cells.findIndex((c) => dayParts(c));
+    if (start < 0) return [];
+    const when = dayParts(cells[start]);
+    const rest = [when.rest, ...cells.slice(start + 1)].filter(Boolean);
+    // The posting date, when there is one, comes right after.
+    const posted = rest.length ? dayParts(rest[0]) : null;
+    if (posted) rest.splice(0, 1, ...(posted.rest ? [posted.rest] : []));
+    let k = rest.findIndex((c) => amountOf(c) !== null);
+    if (k < 0) {
+      // The amount may be glued to the end of the store name.
+      k = rest.findIndex((c) => /\s\S*\d\.\d{2}\S*$/.test(c) && amountOf(c.slice(c.lastIndexOf(' ') + 1)) !== null);
+      if (k < 0) return [];
+      const cut = rest[k].lastIndexOf(' ');
+      rest.splice(k, 1, rest[k].slice(0, cut), rest[k].slice(cut + 1));
+      k++;
+    }
+    const amount = amountOf(rest[k]);
+    const store = rest.slice(0, k).join(' ').replace(/[*xX•]{4,}[\s-]*\d*/g, ' ').replace(/\b\d[\d -]{6,}\d\b/g, ' ').replace(BANK_CATEGORIES, '').replace(/^[^\p{L}\d]+/u, '').replace(/\s+/g, ' ').trim();
+    if (!/\p{L}{2}/u.test(store)) return [];
+    let date = new Date(when.year || last.getFullYear(), when.month - 1, when.day);
+    if (!when.year && date > last) date = new Date(last.getFullYear() - 1, when.month - 1, when.day);
+    return [{ date, item: store, amount }];
+  });
+}
+
+const storeKey = (name) => (name.toUpperCase().normalize('NFD').replace(/[^A-Z ]/g, ' ').match(/[A-Z]{2,}/g) || []).slice(0, 2).join(' ');
+// The category used most often for the same store; null if it is new.
+function knownType(name, spending) {
+  const uses = new Map();
+  spending.filter((g) => storeKey(g.item) === storeKey(name)).forEach((g) => uses.set(g.type, (uses.get(g.type) || 0) + 1));
+  return [...uses].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+}
+
+function openStatements() {
+  const dialog = $('dialog');
+  const { spending, shares } = state.spending;
+  const close = button('×', 'close', () => dialog.close());
+  close.setAttribute('aria-label', t('Close'));
+  const person = el('select', '', ...shares.map((p) => new Option(p.name, p.name)));
+  person.value = (shares[CONFIG.portfolios.indexOf(portfolio)] || shares[0])?.name || '';
+  const input = el('input');
+  Object.assign(input, { type: 'file', accept: 'application/pdf,.pdf', multiple: true });
+  const status = el('p', 'sub');
+  status.setAttribute('role', 'status');
+  const read = async (files) => {
+    if (!files.length) return;
+    input.disabled = true;
+    status.textContent = t('Reading on this device…');
+    try {
+      const found = [];
+      for (const file of files) {
+        const list = purchasesIn(await openPdf(file));
+        if (!list.length) throw errorT('No purchases found in {0}. It must be the PDF downloaded from the bank, not a photo or a scan.', file.name);
+        found.push(...list);
+      }
+      reviewStatements(found, person.value, openStatements);
+    } catch (e) {
+      status.textContent = e.messageParts ? e.message : t('Could not read the statement.');
+      input.disabled = false;
+      input.value = '';
+    }
+  };
+  input.onchange = () => read([...input.files]);
+  const drop = el('label', 'dropArea', strokes(['M12 16V4', 'M7 9l5-5 5 5', 'M4 16v4h16v-4']), el('span', 'name', t('Choose the PDFs')), el('span', 'sub', t('Credit card statements, several at once')), input);
+  dialog.replaceChildren(el('div', 'entry', el('div', 'top', el('h2', '', t('Add card statements')), close),
+    el('label', 'field sub', el('span', '', t('Whose card is it?')), person), drop,
+    el('p', 'sub', t('The PDF is read on this device and is not sent anywhere. You review every purchase before saving.')), status));
+  if (!dialog.open) dialog.showModal();
+}
+
+// Every line found. What is probably not a new purchase comes unticked, with the reason; nothing is hidden.
+function reviewStatements(found, person, back) {
+  const dialog = $('dialog');
+  const { spending } = state.spending;
+  const known = [...spending, ...tripItems().filter((i) => i.date)];
+  const seen = new Map();
+  const rows = found.sort((a, b) => a.date - b.date).map((p) => {
+    // Two equal purchases on the same day are real; only as many as the sheet already has are repeated.
+    const key = toDateInput(p.date) + '|' + p.amount;
+    const inSheet = known.filter((g) => g.person === person && g.amount === p.amount && toDateInput(g.date) === toDateInput(p.date)).length;
+    // Fixed expenses are entered on the first day of the month, before the statement arrives with the real date.
+    const fixed = spending.some((g) => g.person === person && g.amount === p.amount && g.date.getDate() === 1 && g.month === monthOf(p.date) && storeKey(g.item).split(' ')[0] === storeKey(p.item).split(' ')[0]);
+    seen.set(key, (seen.get(key) || 0) + 1);
+    const reason = p.amount <= 0 ? (PAYMENT.test(p.item) ? 'Card payment' : 'Refund or credit') : PAYMENT.test(p.item) ? 'Card payment' : seen.get(key) <= inSheet || fixed ? 'Already in the sheet' : '';
+    return { ...p, reason, type: knownType(p.item, spending) };
+  });
+  const summary = el('p', 'name');
+  summary.setAttribute('role', 'status');
+  const status = el('p', 'sub');
+  status.setAttribute('role', 'status');
+  const save = button('', 'signIn', () => add());
+  const list = rows.map((r) => {
+    const tick = el('input');
+    Object.assign(tick, { type: 'checkbox', checked: !r.reason, disabled: r.amount <= 0 });
+    tick.setAttribute('aria-label', r.item + ', ' + cadMoney(r.amount, 2));
+    const type = el('select', '', ...[...(r.type ? [] : [['', t('Category')]]), ...Object.keys(EXPENSE_TYPES).map((k) => [k, expenseTypeName(k)])].map(([v, label]) => new Option(label, v)));
+    type.value = r.type || '';
+    type.setAttribute('aria-label', t('Category') + ', ' + r.item);
+    const box = el('div', 'purchase', tick, el('div', '', row(r.item, cadMoney(r.amount, 2), 'name'),
+      el('div', 'row', el('span', 'sub', r.date.toLocaleDateString(Language.local(), { day: 'numeric', month: 'short' }) + (r.reason ? ' · ' + t(r.reason) : '')), type)));
+    tick.onchange = () => check();
+    // One choice is enough for every purchase at the same new store.
+    type.onchange = () => { list.filter((o) => !o.typeChoice.value && storeKey(o.item) === storeKey(r.item)).forEach((o) => { o.typeChoice.value = type.value; }); check(); };
+    return { ...r, tick, typeChoice: type, box };
+  });
+  const chosen = () => list.filter((r) => r.tick.checked);
+  const check = () => {
+    list.forEach((r) => { r.box.classList.toggle('off', !r.tick.checked); r.typeChoice.hidden = !r.tick.checked; });
+    const picked = chosen();
+    const missing = picked.filter((r) => !r.typeChoice.value).length;
+    summary.textContent = t(picked.length === 1 ? '{0} purchase, {1}' : '{0} purchases, {1}', picked.length, cadMoney(sumAmounts(picked), 2));
+    status.textContent = missing ? t(missing === 1 ? '{0} purchase still needs a category.' : '{0} purchases still need a category.', missing) : '';
+    save.textContent = t(picked.length === 1 ? 'Add {0} expense' : 'Add {0} expenses', picked.length);
+    save.disabled = !picked.length || missing > 0;
+  };
+  const add = async () => {
+    const picked = chosen();
+    const entries = picked.map((r) => ({ Type: r.typeChoice.value, Item: r.item, Value: r.amount, Person: person, Date: toDateNumber(toDateInput(r.date)), [INDIVIDUAL]: '' }));
+    const controls = [save, ...list.flatMap((r) => [r.tick, r.typeChoice])].filter((c) => !c.disabled);
+    controls.forEach((c) => { c.disabled = true; });
+    status.textContent = t('Saving to the sheet…');
+    try {
+      const token = tokenOrError();
+      await sendExpense(token, [appendRows(await prepareExpense(token), entries, 'Expenses')], 'Expenses');
+    } catch (e) {
+      controls.forEach((c) => { c.disabled = false; });
+      status.textContent = e.messageParts ? e.message : t('The connection failed. Refresh and check whether the expenses were saved before trying again.');
+      return;
+    }
+    dialog.close();
+    state.month = monthOf(picked.at(-1).date);
+    state.openTypes.clear();
+    goToSection('month');
+    await loadSpending();
+    notifyExpense(t(picked.length === 1 ? '{0} expense added from the statement.' : '{0} expenses added from the statement.', picked.length));
+  };
+  const close = button('×', 'close', () => dialog.close());
+  close.setAttribute('aria-label', t('Close'));
+  check();
+  dialog.replaceChildren(el('div', 'entry', el('div', 'top', el('h2', '', t('Review the purchases of {0}', person)), close), summary,
+    el('div', 'purchases', ...list.map((r) => r.box)), status, save, button(t('Choose another file'), 'action', back)));
+  dialog.scrollTop = 0;
+}

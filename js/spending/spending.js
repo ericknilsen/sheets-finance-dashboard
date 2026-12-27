@@ -392,7 +392,7 @@ function renderSpending() {
   if (data.shares.length === 2) summary.push(splitCard(month, data.shares));
   box.replaceChildren(...warnings, el('div', 'monthBar', heading, monthsPanel), el('div', 'monthLayout',
     el('div', 'monthSummary', ...summary),
-    el('div', 'monthCategories', el('h2', '', t('Categories')), ...notice, consumption.length ? categoryList(consumption, total) : el('p', 'sub', t('No expenses this month.'))),
+    el('div', 'monthCategories', el('h2', '', t('Categories')), ...notice, button(t('Add card statements'), 'action soft addStatements', () => openStatements()), consumption.length ? categoryList(consumption, total) : el('p', 'sub', t('No expenses this month.'))),
     el('div', 'monthPayments', el('h2', '', t('Payments')), ...(state.paymentNotice ? [state.paymentNotice] : []), monthPayments(data.payments.filter((p) => p.month === month)))));
 }
 
