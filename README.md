@@ -81,7 +81,7 @@ A personal dashboard for investments, household spending and trips, designed for
 - Spending of the month by category (housing, grocery, restaurants, transportation, utilities, other and trips), with a bar showing how much of the limit (70% of income) was used, how much is left, and the average of the last 12 closed months.
 - Spending trend for the last 12 months or by year, in total or for one person, with trips in a color of their own, and a donut with the share of each category.
 - Settlement between two people: who owes, to whom and how much, trips included.
-- From January 2027 on, a split in proportion to each person's paycheque. A salary applies from its month on, until someone changes it; without both, the fixed split of the spreadsheet applies. The history shows the split of every month.
+- A split in proportion to each person's paycheque. A salary applies from its month on, until someone changes it; without both, the fixed split of the spreadsheet applies. The history shows when the split changed.
 - Individual expenses, which stay out of the split and count only for the person who paid.
 - Adding, editing and deleting expenses and payments.
 - Adding a whole credit card statement at once. The PDF is read on the device, with Mozilla's pdf.js, and never leaves it. Every purchase is shown for review: new purchases come ticked, what is already in the sheet waits in a separate section, payments and refunds are left out, the category comes from earlier expenses at the same store, and each one can be marked as individual or as part of a trip, including a trip created on the spot. For stores that are new, only their names go to Gemini, which suggests a category. An Apps Script web app makes that request, so its API key never reaches the page, and it only answers to who signed in here and can open the spending spreadsheet.
@@ -91,7 +91,7 @@ A personal dashboard for investments, household spending and trips, designed for
 - Every trip of the year in one list, with the total against the budget of the year, what each person pays, the share of each category, and what was paid in the last 12 months.
 - A budget for the year and one for each trip, edited in the same place. Each bar is measured against the budget of its own trip, so a cheap trip is as easy to read as an expensive one.
 - Tapping a trip opens its details.
-- The cost of each trip, with a donut showing the share of each category, and what each person pays: everything follows the household split of the month it was paid. Flights and lodging paid before 2027 are split in half.
+- The cost of each trip, with a donut showing the share of each category, and what each person pays: everything follows the household split of the month it was paid.
 - Each category holds its own expenses. An expense entered in Household spending can be moved to a trip, keeping who paid.
 - With an end date, the cost per day, counting the first and the last day.
 - A comparison of how each trip was spent, sorted by date, total cost or cost per day, in total or for one person.
