@@ -457,9 +457,9 @@ main:not([data-section=overview]) [data-view=overview], main:not([data-section=a
 .purchase .name > :first-child { overflow-wrap: anywhere; }
 .purchase .name > :last-child { white-space: nowrap; }
 .purchase.off .name { color: var(--ink-2); font-weight: 400; }
-.chips { display: flex; gap: 8px; margin: 10px 0 0 34px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0 34px; }
 .chip { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 1px solid transparent; border-radius: 22px; background: var(--press); color: var(--ink); font-size: 14px; font-weight: 500; white-space: nowrap; }
-.category { flex: 0 1 190px; min-width: 0; justify-content: space-between; }
+.category { flex: 0 1 138px; min-width: 0; justify-content: space-between; }
 .chip .shown { display: inline-flex; align-items: center; gap: 6px; }
 .chip svg { flex: none; width: 18px; height: 18px; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .chip svg:not(.expenseIcon) { stroke: currentColor; }
@@ -467,8 +467,17 @@ main:not([data-section=overview]) [data-view=overview], main:not([data-section=a
 .chip select { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; font-size: 16px; opacity: 0; cursor: pointer; }
 .chip:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
 .chip.missing { border: 1px dashed var(--blue); background: none; color: var(--blue); }
-button.chip { color: var(--ink-2); }
-button.chip[aria-pressed=true] { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 16%, transparent); color: var(--ink); font-weight: 600; }
+button.chip, .chip.trip { color: var(--ink-2); }
+button.chip[aria-pressed=true], .chip.trip.chosen { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 16%, transparent); color: var(--ink); font-weight: 600; }
+.chip.trip { max-width: 100%; }
+.chip.trip .shown { min-width: 0; }
+.chip.trip .shown span { overflow: hidden; text-overflow: ellipsis; }
+.newTrip { flex: 1 0 100%; padding: 12px; border: 1px solid var(--line); border-radius: 14px; box-sizing: border-box; }
+.purchase .newTrip label { flex-direction: column; gap: 6px; cursor: default; }
+.purchase .newTrip input { width: 100%; height: 44px; }
+.newTrip .grid { margin-top: 0; }
+.newTrip .buttons button { padding: 0 8px; font-size: 14px; white-space: normal; }
+@media (max-width: 480px) { .newTrip .grid { grid-template-columns: 1fr; } }
 .leftOut { border-top: 1px solid var(--line); }
 .leftOut + .sub:not(:empty) { margin-top: 8px; }
 .leftOut summary { padding: 14px 0; color: var(--ink-2); font-size: 14px; cursor: pointer; }
