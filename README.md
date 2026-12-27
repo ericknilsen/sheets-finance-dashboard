@@ -84,6 +84,7 @@ A personal dashboard for investments, household spending and trips, designed for
 - From January 2027 on, a split that follows each person's salary in the month, in proportion. Each month asks for both salaries; until they are filled in, the fixed split of the spreadsheet applies. The history shows the split of every month.
 - Individual expenses, which stay out of the split and count only for the person who paid.
 - Adding, editing and deleting expenses and payments.
+- Adding a whole credit card statement at once. The PDF is read on the device, with Mozilla's pdf.js, and never leaves it. Every purchase is shown for review: payments, refunds and what is already in the sheet come unticked, and the category comes from earlier expenses at the same store.
 
 **Trips**, in two sections: Year and Compare
 
@@ -153,7 +154,7 @@ Extra mortgage payments count in the settlement, but not in the spending average
 
 - The codes in `js/config.js` are **identifiers, not passwords**. Without an account that has access, they open nothing.
 - The spreadsheets are private. Anyone who opens the dashboard address without permission sees only the sign-in button.
-- A content security policy (CSP) limits the page to running scripts from this site and fetching data only from `sheets.googleapis.com`. There are no analytics or third-party scripts.
+- A content security policy (CSP) limits the page to running scripts from this site and fetching data only from `sheets.googleapis.com`. There are no analytics. The only third-party code is [pdf.js](https://mozilla.github.io/pdf.js/) (Apache 2.0), served from this repository in `js/vendor/pdfjs` and loaded only to read a statement.
 - The page asks search engines not to index it.
 - The permission requested from Google is to **read and edit spreadsheets**, and it covers every spreadsheet in the account, because Google does not offer this access for a single one through this route. The code uses only the ones listed in `js/config.js`.
 
@@ -179,6 +180,7 @@ Extra mortgage payments count in the settlement, but not in the spending average
 │   └── spending/
 │       ├── spending.js      Reads and draws the Spending screen
 │       ├── expense-form.js  Expense and payment forms
+│       ├── statements.js    Reads card statements (PDF) on the device
 │       └── trips.js         Trips screen and its forms
 └── docs/                    Diagrams, light and dark
 ```
