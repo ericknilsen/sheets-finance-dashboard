@@ -439,3 +439,18 @@ main:not([data-section=overview]) [data-view=overview], main:not([data-section=a
 .splitBar i:last-child { border-radius: 0 4px 4px 0; }
 .splitPerson { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .splitMonth { margin-top: 16px; }
+
+/* Card statements */
+.addStatements { width: 100%; margin-bottom: 12px; }
+.dropArea { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 12px 0; padding: 24px 16px; text-align: center; border: 2px dashed var(--line); border-radius: 12px; cursor: pointer; }
+.dropArea svg { width: 28px; height: 28px; fill: none; stroke: var(--blue); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.dropArea input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.dropArea:focus-within { border-color: var(--blue); }
+.purchases { margin: 12px 0; }
+.purchase { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.purchase > input { flex: none; width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--blue); }
+.purchase > div { flex: 1; min-width: 0; }
+.purchase .name > :first-child { overflow-wrap: anywhere; }
+.purchase .row { align-items: center; }
+.purchase select { height: 44px; max-width: 55%; padding: 0 8px; font: inherit; font-size: 16px; color: var(--ink); background: var(--page); border: 1px solid var(--line); border-radius: 8px; }
+.purchase.off .name { color: var(--ink-2); font-weight: 400; }
