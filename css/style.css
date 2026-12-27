@@ -447,10 +447,28 @@ main:not([data-section=overview]) [data-view=overview], main:not([data-section=a
 .dropArea input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .dropArea:focus-within { border-color: var(--blue); }
 .purchases { margin: 12px 0; }
-.purchase { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
-.purchase > input { flex: none; width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--blue); }
-.purchase > div { flex: 1; min-width: 0; }
+.purchase { padding: 14px 0; border-top: 1px solid var(--line); }
+.purchase label { display: flex; gap: 12px; cursor: pointer; }
+.purchase input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--blue); }
+.purchase .text { flex: 1; min-width: 0; }
+.purchase .name { align-items: baseline; }
 .purchase .name > :first-child { overflow-wrap: anywhere; }
-.purchase .row { align-items: center; }
-.purchase select { height: 44px; max-width: 55%; padding: 0 8px; font: inherit; font-size: 16px; color: var(--ink); background: var(--page); border: 1px solid var(--line); border-radius: 8px; }
+.purchase .name > :last-child { white-space: nowrap; }
 .purchase.off .name { color: var(--ink-2); font-weight: 400; }
+.chips { display: flex; gap: 8px; margin: 10px 0 0 34px; }
+.chip { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 1px solid transparent; border-radius: 22px; background: var(--press); color: var(--ink); font-size: 14px; font-weight: 500; white-space: nowrap; }
+.category { flex: 0 1 190px; min-width: 0; justify-content: space-between; }
+.chip .shown { display: inline-flex; align-items: center; gap: 6px; }
+.chip svg { flex: none; width: 18px; height: 18px; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.chip svg:not(.expenseIcon) { stroke: currentColor; }
+.chip .arrow { width: 16px; height: 16px; margin-right: -4px; opacity: .6; }
+.chip select { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; font-size: 16px; opacity: 0; cursor: pointer; }
+.chip:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
+.chip.missing { border: 1px dashed var(--blue); background: none; color: var(--blue); }
+button.chip { color: var(--ink-2); }
+button.chip[aria-pressed=true] { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 16%, transparent); color: var(--ink); font-weight: 600; }
+.leftOut { border-top: 1px solid var(--line); margin-bottom: 8px; }
+.leftOut summary { padding: 14px 0; color: var(--ink-2); font-size: 14px; cursor: pointer; }
+.leftOut .row { padding: 4px 0; }
+.leftOut .row > :first-child { overflow-wrap: anywhere; }
+.leftOut .row > :last-child { white-space: nowrap; }
