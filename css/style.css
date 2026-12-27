@@ -469,8 +469,9 @@ main:not([data-section=overview]) [data-view=overview], main:not([data-section=a
 .chip.missing { border: 1px dashed var(--blue); background: none; color: var(--blue); }
 button.chip { color: var(--ink-2); }
 button.chip[aria-pressed=true] { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 16%, transparent); color: var(--ink); font-weight: 600; }
-.leftOut { border-top: 1px solid var(--line); margin-bottom: 8px; }
+.leftOut { border-top: 1px solid var(--line); }
+.leftOut + .sub:not(:empty) { margin-top: 8px; }
 .leftOut summary { padding: 14px 0; color: var(--ink-2); font-size: 14px; cursor: pointer; }
-.leftOut .row { padding: 4px 0; }
-.leftOut .row > :first-child { overflow-wrap: anywhere; }
-.leftOut .row > :last-child { white-space: nowrap; }
+.leftOut > .row { padding: 4px 0; }
+.leftOut > .row > :first-child { overflow-wrap: anywhere; }
+.leftOut > .row > :last-child { white-space: nowrap; }
