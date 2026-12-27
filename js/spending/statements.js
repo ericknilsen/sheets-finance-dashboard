@@ -127,10 +127,13 @@ function knownType(name, spending) {
 
 // Asks for the category of each name. The sign-in goes along so that the script only answers to who can open the spreadsheet.
 // Sent as plain text because Apps Script does not answer the browser's preliminary request.
-async function suggestTypes(names) {
+async function suggestTypes(names, again = true) {
   const answer = await fetch(CONFIG.categories, { method: 'POST', body: JSON.stringify({ token: tokenOrError(), stores: names }), signal: AbortSignal.timeout(20000) });
   const { types } = await answer.json();
-  if (!Array.isArray(types) || types.length !== names.length) throw new Error('no suggestions');
+  if (!Array.isArray(types) || types.length !== names.length) {
+    if (again) return suggestTypes(names, false); // an occasional failure usually works the second time
+    throw new Error('no suggestions');
+  }
   return new Map(names.map((name, i) => [name, Object.hasOwn(EXPENSE_TYPES, types[i]) ? types[i] : '']));
 }
 
@@ -171,6 +174,15 @@ function openStatements() {
   if (!dialog.open) dialog.showModal();
 }
 
+// Adds expenses to trips, creating the new ones in the same request.
+async function addToTrips(token, entries, newTrips) {
+  const [trips, items] = await Promise.all(['Trips', 'Items'].map((tab) => prepareExpense(token, null, null, tab)));
+  const exists = (name) => trips.rows.some((l) => sameName(cellText(l.Trip), name));
+  const isNew = (name) => newTrips.some((v) => v.name === name);
+  if (entries.some((e) => exists(e.Trip) === isNew(e.Trip))) throw errorT('The sheet has changed since it was last read. Nothing was saved: tap Refresh and try again.');
+  await sendExpense(token, [...(newTrips.length ? [appendRows(trips, newTrips.map((v) => v.entry), 'Trips')] : []), appendRows(items, entries, 'Items')], 'Items');
+}
+
 // The purchases found, all ticked. What is probably not a new one waits unticked in a closed section, with the reason. Negative amounts are not expenses:
 // they stay out of the list, but are named at the end so that a refund is never lost in silence.
 function reviewStatements(found, person, back) {
@@ -194,18 +206,20 @@ function reviewStatements(found, person, back) {
   const summary = el('p', 'name');
   summary.setAttribute('role', 'status');
   const ownSummary = el('p', 'sub');
+  const tripSummary = el('p', 'sub');
   const asking = el('p', 'sub asking');
   asking.setAttribute('role', 'status');
   const status = el('p', 'sub');
   status.setAttribute('role', 'status');
   const save = button('', 'signIn', () => add());
+  // Trips created here only go to the sheet together with the purchases.
+  const newTrips = [];
   const list = rows.map((r) => {
     const tick = el('input');
     Object.assign(tick, { type: 'checkbox', checked: !r.reason });
     tick.setAttribute('aria-label', r.item + ', ' + cadMoney(r.amount, 2));
     // The phone's own list opens on tap; what is seen is the category with its icon.
-    const type = el('select', '', ...[...(r.type ? [] : [['', t('Choose the category')]]), ...Object.keys(EXPENSE_TYPES).map((k) => [k, expenseTypeName(k)])].map(([v, label]) => new Option(label, v)));
-    type.value = r.type || '';
+    const type = el('select');
     type.setAttribute('aria-label', t('Category') + ', ' + r.item);
     const hint = el('span');
     const shown = el('span', 'shown');
@@ -214,53 +228,131 @@ function reviewStatements(found, person, back) {
     individual.prepend(strokes(['M12 11.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M4.5 20.5c0-4 3.3-6 7.5-6s7.5 2 7.5 6']));
     individual.setAttribute('aria-pressed', 'false');
     individual.setAttribute('aria-label', t('Individual expense') + ', ' + r.item);
-    const chips = el('div', 'chips', category, ...(withIndividual ? [individual] : []));
+    const trip = el('select');
+    trip.setAttribute('aria-label', t('Trip') + ', ' + r.item);
+    const tripShown = el('span', 'shown');
+    const tripChip = el('span', 'chip trip', tripShown, strokes(['M7 10l5 5 5-5'], 'arrow'), trip);
+    const tripForm = el('div', 'newTrip');
+    tripForm.hidden = true;
+    const chips = el('div', 'chips', category, ...(withIndividual ? [individual] : []), ...(state.trips ? [tripChip] : []), tripForm);
     const box = el('div', 'purchase', el('label', '', tick, el('span', 'text', row(r.item, cadMoney(r.amount, 2), 'name'), el('span', 'sub', dayOf(r) + (r.reason ? ' · ' + t(r.reason) : ''), hint))), chips);
     tick.onchange = () => check();
     // One choice is enough for every purchase at the same new store.
-    type.onchange = () => { list.filter((o) => !o.typeChoice.value && storeKey(o.item) === storeKey(r.item)).forEach((o) => { o.typeChoice.value = type.value; }); check(); };
-    return { ...r, tick, typeChoice: type, individual, category, shown, hint, chips, box };
+    type.onchange = () => {
+      const inTrip = Boolean(trip.value);
+      list.filter((o) => o === purchase || (!o.typeChoice.value && Boolean(o.trip.value) === inTrip && storeKey(o.item) === storeKey(r.item))).forEach((o) => { o[inTrip ? 'tripType' : 'type'] = type.value; fillTypes(o); });
+      check();
+    };
+    trip.onchange = () => {
+      if (trip.value === NEW_TRIP) askNewTrip(purchase);
+      else setTrip(purchase, trip.value);
+    };
+    const purchase = { ...r, tick, typeChoice: type, individual, category, shown, hint, chips, box, trip, tripChip, tripShown, tripForm, tripType: '' };
+    fillTrips(purchase, '');
+    fillTypes(purchase);
+    return purchase;
   });
+  // A trip has categories of its own.
+  function fillTypes(r) {
+    const value = (r.trip.value ? r.tripType : r.type) || '';
+    r.typeChoice.replaceChildren(...[...(value ? [] : [['', t('Choose the category')]]), ...(r.trip.value ? typeOptions() : Object.keys(EXPENSE_TYPES).map((k) => [k, expenseTypeName(k)]))].map(([v, label]) => new Option(label, v)));
+    r.typeChoice.value = value;
+  }
+  // The trips closest to the purchase come first.
+  function fillTrips(r, value) {
+    const trips = [...newTrips, ...(state.trips?.trips || [])].sort((a, b) => Math.abs(a.date - r.date) - Math.abs(b.date - r.date));
+    r.trip.replaceChildren(...[['', t('Not from a trip')], [NEW_TRIP, t('New trip…')], ...trips.map((v) => [v.name, v.name + ' · ' + v.date.toLocaleDateString(Language.local(), { month: 'short', year: 'numeric' })])].map(([v, label]) => new Option(label, v)));
+    r.trip.value = value;
+  }
+  function setTrip(r, name) {
+    r.trip.value = name;
+    r.tripForm.hidden = true;
+    r.tripForm.replaceChildren();
+    if (name && !r.tripType) r.tripType = TYPE_IN_TRIP[r.type] || '';
+    fillTypes(r);
+    check();
+  }
+  function askNewTrip(r) {
+    const name = textInput('', t('Where to?'));
+    const date = dateInput(r.date);
+    const end = dateInput();
+    const problem = el('p', 'sub');
+    problem.setAttribute('role', 'status');
+    const use = button(t('Use this trip'), 'check', () => {
+      const trip = { name: name.value.trim(), date: new Date(date.value + 'T00:00'), entry: { Trip: name.value.trim(), Date: toDateNumber(date.value || '0-0-0'), End: end.value ? toDateNumber(end.value) : '' } };
+      problem.textContent = tripProblem(trip.name, date.value) || (newTrips.some((v) => sameName(v.name, trip.name)) ? t('There is already a trip with this name.') : '') || (end.value && end.value < date.value ? t('The end date is before the start.') : '');
+      if (problem.textContent) return;
+      newTrips.push(trip);
+      list.forEach((o) => { if (o !== r) fillTrips(o, o.trip.value); });
+      fillTrips(r, trip.name);
+      setTrip(r, trip.name);
+      r.trip.focus();
+    });
+    r.tripForm.replaceChildren(el('div', 'grid', tripField(t('Name of the trip'), name, true), tripField(t('Start date'), date), tripField(t('End date (optional)'), end)), problem,
+      el('div', 'buttons', button(t('Cancel'), 'action', () => setTrip(r, '')), use));
+    r.tripForm.hidden = false;
+    fillTypes(r);
+    check();
+    name.focus();
+  }
   const isOwn = (r) => r.individual.getAttribute('aria-pressed') === 'true';
-  const chosen = () => list.filter((r) => r.tick.checked);
+  const chosen = () => list.filter((r) => r.tick.checked && !r.saved);
   const check = () => {
     list.forEach((r) => {
       const type = r.typeChoice.value;
       r.box.classList.toggle('off', !r.tick.checked);
       r.chips.hidden = !r.tick.checked;
       r.category.classList.toggle('missing', !type);
-      r.hint.textContent = type && type === r.suggested ? ' · ' + t('suggested category') : '';
-      r.shown.replaceChildren(...(type ? [expenseIcon(type)] : []), type ? expenseTypeName(type) : t('Category'));
+      const trip = r.trip.value;
+      r.hint.textContent = type && !trip && type === r.suggested ? ' · ' + t('suggested category') : '';
+      r.shown.replaceChildren(...(type ? [trip ? tripIcon(type) : expenseIcon(type)] : []), type ? (trip ? tripTypeName(type) : expenseTypeName(type)) : t('Category'));
+      r.tripChip.classList.toggle('chosen', Boolean(trip));
+      r.tripShown.replaceChildren(strokes(NAV_ICONS.trips), el('span', '', trip === NEW_TRIP ? t('New trip…') : trip || t('Trip')));
     });
     const picked = chosen();
     const missing = picked.filter((r) => !r.typeChoice.value).length;
+    const unfinished = picked.some((r) => r.trip.value === NEW_TRIP);
+    const away = picked.filter((r) => r.trip.value && r.trip.value !== NEW_TRIP);
     summary.textContent = t(picked.length === 1 ? '{0} purchase, {1}' : '{0} purchases, {1}', picked.length, cadMoney(sumAmounts(picked), 2));
     const own = picked.filter(isOwn);
+    tripSummary.textContent = away.length ? t('{0} on trips: it goes to the Trips screen', cadMoney(sumAmounts(away), 2)) : '';
     ownSummary.textContent = own.length ? t('{0} individual: 100% for {1}, outside the split', cadMoney(sumAmounts(own), 2), person) : withIndividual ? t('Tap Individual on what is only for {0}. The rest is split.', person) : '';
-    status.textContent = missing ? t(missing === 1 ? '{0} purchase still needs a category.' : '{0} purchases still need a category.', missing) : '';
+    status.textContent = unfinished ? t('Finish the new trip or cancel it.') : missing ? t(missing === 1 ? '{0} purchase still needs a category.' : '{0} purchases still need a category.', missing) : '';
     save.textContent = t(picked.length === 1 ? 'Add {0} expense' : 'Add {0} expenses', picked.length);
-    save.disabled = !picked.length || missing > 0;
+    save.disabled = !picked.length || missing > 0 || unfinished;
   };
   const add = async () => {
     const picked = chosen();
-    const entries = picked.map((r) => ({ Type: r.typeChoice.value, Item: r.item, Value: r.amount, Person: person, Date: toDateNumber(toDateInput(r.date)), ...(canBeIndividual ? { [INDIVIDUAL]: isOwn(r) ? 'Yes' : '' } : {}) }));
-    const controls = [save, ...list.flatMap((r) => [r.tick, r.typeChoice, r.individual])].filter((c) => !c.disabled);
+    const away = picked.filter((r) => r.trip.value);
+    const home = picked.filter((r) => !r.trip.value);
+    const items = away.map((r) => ({ Trip: r.trip.value, Type: r.typeChoice.value, Item: r.item, Value: r.amount, Person: person, Date: toDateNumber(toDateInput(r.date)), Individual: isOwn(r) ? 'Yes' : '' }));
+    const entries = home.map((r) => ({ Type: r.typeChoice.value, Item: r.item, Value: r.amount, Person: person, Date: toDateNumber(toDateInput(r.date)), ...(canBeIndividual ? { [INDIVIDUAL]: isOwn(r) ? 'Yes' : '' } : {}) }));
+    const controls = [save, ...list.flatMap((r) => [r.tick, r.typeChoice, r.individual, r.trip])].filter((c) => !c.disabled);
     controls.forEach((c) => { c.disabled = true; });
     status.textContent = t('Saving to the sheet…');
     try {
       const token = tokenOrError();
-      await sendExpense(token, [appendRows(await prepareExpense(token), entries, 'Expenses')], 'Expenses');
+      // Trips are in another spreadsheet, so there are two requests. Both tabs are checked before anything is written.
+      const household = home.length ? await prepareExpense(token) : null;
+      if (away.length) {
+        await addToTrips(token, items, newTrips.filter((v) => away.some((r) => r.trip.value === v.name)));
+        away.forEach((r) => { r.saved = true; r.box.hidden = true; });
+      }
+      if (home.length) await sendExpense(token, [appendRows(household, entries, 'Expenses')], 'Expenses');
     } catch (e) {
       controls.forEach((c) => { c.disabled = false; });
-      status.textContent = e.messageParts ? e.message : t('The connection failed. Refresh and check whether the expenses were saved before trying again.');
+      check();
+      const tripsSaved = away.some((r) => r.saved);
+      status.textContent = (tripsSaved ? t('The trip purchases were saved, the others were not.') + ' ' : '') + (e.messageParts ? e.message : t('The connection failed. Refresh and check whether the expenses were saved before trying again.'));
       return;
     }
     dialog.close();
-    state.month = monthOf(picked.at(-1).date);
+    state.month = monthOf((home.at(-1) || picked.at(-1)).date);
+    if (away.length) state.lastMove = state.trip = away.at(-1).trip.value;
     state.openTypes.clear();
     goToSection('month');
     await loadSpending();
-    notifyExpense(t(picked.length === 1 ? '{0} expense added from the statement.' : '{0} expenses added from the statement.', picked.length));
+    notifyExpense(t(picked.length === 1 ? '{0} expense added from the statement.' : '{0} expenses added from the statement.', picked.length) + (away.length ? ' ' + t('On trips: {0}.', away.length) : ''));
   };
   const close = button('×', 'close', () => dialog.close());
   close.setAttribute('aria-label', t('Close'));
@@ -274,7 +366,11 @@ function reviewStatements(found, person, back) {
     try {
       const types = await suggestTypes(names);
       if (list.some((r) => r.typeChoice.disabled)) return; // already saving
-      list.filter((r) => !r.typeChoice.value && types.get(r.item)).forEach((r) => { r.suggested = r.typeChoice.value = types.get(r.item); });
+      list.filter((r) => !r.typeChoice.value && types.get(r.item)).forEach((r) => {
+        r.suggested = r.type = types.get(r.item);
+        if (r.trip.value && r.trip.value !== NEW_TRIP) r.tripType = TYPE_IN_TRIP[r.type] || '';
+        fillTypes(r);
+      });
       check();
       asking.textContent = t('Gemini suggested the category of the new stores. Check them before adding.');
     } catch {
@@ -286,7 +382,7 @@ function reviewStatements(found, person, back) {
   const setAside = repeated.length ? [el('details', 'leftOut', el('summary', '', t(repeated.some((r) => r.reason !== 'Already in the sheet') ? '{0} left unticked' : repeated.length === 1 ? '{0} purchase already in the sheet' : '{0} purchases already in the sheet', repeated.length)),
     ...repeated.map((r) => r.box))] : [];
   check();
-  dialog.replaceChildren(el('div', 'entry', el('div', 'top', el('h2', '', t('Review the purchases of {0}', person)), close), summary, ownSummary, asking,
+  dialog.replaceChildren(el('div', 'entry', el('div', 'top', el('h2', '', t('Review the purchases of {0}', person)), close), summary, ownSummary, tripSummary, asking,
     el('div', 'purchases', ...(fresh.length ? fresh.map((r) => r.box) : [el('p', 'sub', t('Nothing new: every purchase is already in the sheet.'))])), ...setAside, ...leftOut, status, save, button(t('Choose another file'), 'action', back)));
   dialog.scrollTop = 0;
   suggest();
