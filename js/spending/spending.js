@@ -101,8 +101,11 @@ function buildShares(aggregate, salaryRows, warnings) {
   return shares;
 }
 
-// The salary typed for the month; null while it is missing. Zero is a valid salary.
-const salaryIn = (name, month, shares) => shares.salaries.get(month)?.get(name) ?? null;
+// What the person earns per paycheque, every two weeks: a value applies from its month on, until a newer one. Null while there is none. Zero is valid.
+function salaryIn(name, month, shares) {
+  const since = [...shares.salaries.keys()].filter((m) => m <= month && shares.salaries.get(m).has(name)).sort().pop();
+  return since ? shares.salaries.get(since).get(name) : null;
+}
 // The proportion of a month: by salary once both are filled in; until then, the fixed one.
 function sharesIn(month, shares) {
   if (month < SALARY_SPLIT || shares.length !== 2) return { list: shares, fixed: true };
@@ -113,12 +116,6 @@ function sharesIn(month, shares) {
 }
 const shareIn = (person, month, shares) => sharesIn(month, shares).list.find((p) => p.name === person.name).share;
 const ratioIn = (month, shares) => splitRatio(sharesIn(month, shares).list);
-// Income of a month, for everyone or one person: the salaries, or the Income tab until they are filled in.
-function incomeIn(month, data, name) {
-  const { ready } = sharesIn(month, data.shares);
-  if (name) return ready ? salaryIn(name, month, data.shares) : data.incomes.get(name) || 0;
-  return ready ? data.shares.reduce((s, p) => s + salaryIn(p.name, month, data.shares), 0) : data.income;
-}
 function splitBar(list) {
   const track = el('div', 'track splitBar', ...list.map((p, i) => { const b = el('i', 'color c' + (i ? 3 : 1)); b.style.width = p.share * 100 + '%'; b.dataset.tip = p.name + '\n' + pct(p.share); return b; }));
   track.setAttribute('role', 'img');
@@ -131,35 +128,32 @@ function splitCard(month, shares) {
   const { list, salaries, ready, fixed } = sharesIn(month, shares);
   const box = el('div', 'box block splitCard', row(t('Split of {0}', monthName(month, { month: 'long' })), splitRatio(list), 'name'), splitBar(list));
   if (fixed) { box.append(el('p', 'sub', t('Until December 2026, the split is fixed.'))); return box; }
-  if (!ready) box.append(el('p', 'sub', t(salaries.every((v) => v === 0) ? 'No salary this month: the {0} split applies.' : 'The {0} split applies until both salaries are filled in.', splitRatio(shares))));
+  if (!ready) box.append(el('p', 'sub', t(salaries.every((v) => v === 0) ? 'With no salaries, the {0} split applies.' : 'The {0} split applies until both salaries are filled in.', splitRatio(shares))));
   list.forEach((p, i) => box.append(el('div', 'splitPerson', row(el('span', '', el('i', 'dot c' + (i ? 3 : 1)), p.name), salaries[i] === null ? t('to fill in') : cadMoney(salaries[i]), salaries[i] === null ? 'sub' : 'name'))));
+  if (ready) box.append(el('p', 'sub', t('Per paycheque, every two weeks. It applies until someone changes it.')));
   box.append(button(t(salaries.includes(null) ? 'Enter salaries' : 'Change salaries'), 'action soft', () => openSalaries(month, shares)));
   return box;
 }
 
-// Salaries of the month. A missing one stays empty, so nobody saves a guess for the other; one tap repeats the latest value.
+// Salaries from this month on: only a change needs to be typed, such as a new job.
 function openSalaries(month, shares) {
   const dialog = $('dialog');
   const close = button('×', 'close', () => dialog.close());
   close.setAttribute('aria-label', t('Close'));
   const money = (n) => fmt(n, n % 1 ? 2 : 0);
-  const latest = (name) => [...shares.salaries.keys()].filter((m) => m < month && salaryIn(name, m, shares) > 0).sort().map((m) => salaryIn(name, m, shares)).pop();
   const status = el('p', 'sub');
   status.setAttribute('role', 'status');
   const fields = shares.map((p) => {
     const input = el('input');
     const from = salaryIn(p.name, month, shares);
-    const before = latest(p.name);
     Object.assign(input, { type: 'text', inputMode: 'decimal', autocomplete: 'off', value: from === null ? '' : money(from) });
     input.oninput = () => check();
-    const repeat = from === null && before ? button(t('Repeat {0}', cadMoney(before, before % 1 ? 2 : 0)), 'action', () => { input.value = money(before); check(); input.focus(); }) : '';
-    if (repeat) repeat.setAttribute('aria-label', repeat.textContent + ', ' + p.name);
-    return { name: p.name, input, repeat, from };
+    return { name: p.name, input, from, own: shares.salaries.get(month)?.get(p.name) ?? null };
   });
   // null = left empty; NaN = not an amount.
   const read = (f) => (f.input.value.trim() ? parseDebt(f.input.value.trim()) ?? NaN : null);
   const save = button(t('Save'), 'signIn', async () => {
-    const changes = fields.map((f) => ({ name: f.name, from: f.from, to: read(f) })).filter((c) => c.to !== c.from);
+    const changes = fields.map((f) => ({ name: f.name, from: f.from, own: f.own, to: read(f) })).filter((c) => c.to !== c.from);
     save.disabled = true;
     status.textContent = t('Saving to the sheet…');
     fields.forEach((f) => { f.input.disabled = true; });
@@ -175,25 +169,25 @@ function openSalaries(month, shares) {
   });
   const check = () => {
     const values = fields.map(read);
-    const wrong = values.some(Number.isNaN);
+    const wrong = values.some((v, i) => Number.isNaN(v) || (v === null && fields[i].from !== null));
     save.disabled = wrong || values.every((v, i) => v === fields[i].from);
     const total = values.reduce((s, v) => s + (v || 0), 0);
     status.textContent = wrong ? t('Type only the amount.') : t('Split: {0}', splitRatio(values.includes(null) || !total ? shares : shares.map((p, i) => ({ ...p, share: values[i] / total }))));
   };
   check();
-  dialog.replaceChildren(el('div', 'entry', el('div', 'top', el('h2', '', t('Salaries of {0}', monthName(month, { month: 'long' }))), close),
-    el('div', 'grid', ...fields.map((f) => el('div', '', el('label', 'field sub', el('span', '', f.name), f.input), f.repeat))),
-    el('p', 'sub', t('What each one received in the month, in CAD. Use 0 for a month without salary.')), status, save));
+  dialog.replaceChildren(el('div', 'entry', el('div', 'top', el('h2', '', t('Salaries from {0} on', monthName(month, { month: 'long' }))), close),
+    el('div', 'grid', ...fields.map((f) => el('label', 'field sub', el('span', '', f.name), f.input))),
+    el('p', 'sub', t('Amount of one paycheque, every two weeks, in CAD. It applies until the next change. Use 0 for who has no salary.')), status, save));
   dialog.showModal();
 }
 
 // Writes only the salaries that changed, if the sheet still has the values that were on screen.
 async function saveSalaries(token, month, changes) {
   const tab = await prepareExpense(token, null, null, 'Salaries');
-  const updates = changes.map(({ name, from, to }) => {
+  const updates = changes.map(({ name, own, to }) => {
     const rows = tab.rows.filter((l) => cellText(l.Person) === name && dateFromSheet(l.Month) && monthOf(dateFromSheet(l.Month)) === month);
     const filled = rows.filter((l) => cellNumber(l.Salary) !== null);
-    if ((filled.length ? filled.reduce((s, l) => s + cellNumber(l.Salary), 0) : null) !== from || rows.length > 1) {
+    if ((filled.length ? filled.reduce((s, l) => s + cellNumber(l.Salary), 0) : null) !== own || rows.length > 1) {
       throw errorT('The sheet has changed since it was last read. Nothing was saved: tap Refresh and try again.');
     }
     const [row] = rows;
@@ -380,7 +374,7 @@ function renderSpending() {
     return box.replaceChildren(...warnings, el('div', 'twoColumns', el('div', '', ...spendingTrend({ ...data, spending: all }, months, current, goTo)),
       el('div', '', el('h2', '', t('Spending by type')), ...spendingDonut(all, months, current), ...splitHistory(data.shares, current))));
   }
-  const summary = [monthOverview(total, incomeIn(month, data) * LIMIT, average, month === current)];
+  const summary = [monthOverview(total, data.income * LIMIT, average, month === current)];
   const balance = settlement(data.spending, data.payments, data.shares, tripItems());
   if (balance) {
     const settled = balance.amount < 0.005;
@@ -749,7 +743,7 @@ function splitSpending({ spending, shares }) {
 function spendingTrend(data, months, current, goTo) {
   const consumption = splitSpending(data);
   const people = [...new Set([...data.shares.map((p) => p.name), ...consumption.map((g) => g.person)])]
-    .map((name) => ({ name, spending: consumption.filter((g) => g.person === name), income: incomeIn(current, data, name) })).filter((p) => p.name && p.spending.length);
+    .map((name) => ({ name, spending: consumption.filter((g) => g.person === name), income: data.incomes.get(name) || 0 })).filter((p) => p.name && p.spending.length);
   const several = people.length > 1;
   const person = several && people.find((p) => p.name === state.spendingPerson);
   if (!person) state.spendingPerson = '';
@@ -763,7 +757,7 @@ function spendingTrend(data, months, current, goTo) {
     goTo(m);
     scrollBy(0, $('spendingTrend').getBoundingClientRect().top - before);
   };
-  const source = person || { spending: data.spending.filter((g) => !isExtra(g)), income: incomeIn(current, data) };
+  const source = person || { spending: data.spending.filter((g) => !isExtra(g)), income: data.income };
   const box = year ? byYear(source.spending, current, person ? months : null, maximum) : twelveMonths(source, months, current, keepInView, maximum);
   box.id = 'spendingTrend';
   // The chosen month opens in the Month section.

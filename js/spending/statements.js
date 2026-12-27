@@ -1,5 +1,6 @@
 // Card statements: reads the PDF on the device, shows every purchase for review, and adds the chosen ones to the Expenses tab.
-// The file never leaves the browser. The category comes from earlier expenses at the same store; for a new one, the person chooses.
+// The file never leaves the browser. The category comes from earlier expenses at the same store; for the new ones, only their names
+// go to a Google Apps Script of the owner (CONFIG.categories), which asks Gemini for a suggestion.
 const PDFJS = 'js/vendor/pdfjs/'; // Mozilla's pdf.js, loaded only when a statement is opened
 const MONTHS = { jan: 0, feb: 1, fev: 1, mar: 2, apr: 3, abr: 3, may: 4, mai: 4, jun: 5, jul: 6, aug: 7, ago: 7, sep: 8, set: 8, oct: 9, out: 9, nov: 10, dec: 11, dez: 11 };
 const DAY = String.raw`(?:(?<name>jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s?(?<day>\d{1,2})(?!\d)(?:,?\s(?<year>20\d\d))?|(?<day2>\d{1,2})[- ](?<name2>jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?[- ](?<year2>20\d\d)|(?<iso>20\d\d-\d\d-\d\d)|(?<a>\d{1,2})\/(?<b>\d{1,2})(?:\/(?<y>20\d\d|\d\d))?(?![\d\/]))`;
@@ -111,11 +112,24 @@ function purchasesIn(lines) {
 
 // Card machines print their own short code before the store: "SQ *STORE".
 const storeKey = (name) => (name.toUpperCase().replace(/^([A-Z]{2,3}|PAYPAL)\s?\*\s?/, '').normalize('NFD').replace(/[^A-Z ]/g, ' ').match(/[A-Z]{2,}/g) || []).slice(0, 2).join(' ');
-// The category used most often for the same store; null if it is new.
+// The category used most often for the same store, also when it was typed with a short name ("Fizz"); null if it is new.
 function knownType(name, spending) {
-  const uses = new Map();
-  spending.filter((g) => storeKey(g.item) === storeKey(name)).forEach((g) => uses.set(g.type, (uses.get(g.type) || 0) + 1));
-  return [...uses].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+  const key = storeKey(name);
+  const mostUsed = (match) => {
+    const uses = new Map();
+    spending.filter((g) => storeKey(g.item) === match).forEach((g) => uses.set(g.type, (uses.get(g.type) || 0) + 1));
+    return [...uses].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+  };
+  return key ? mostUsed(key) || mostUsed(key.split(' ')[0]) : null;
+}
+
+// Asks for the category of each name. The sign-in goes along so that the script only answers to who can open the spreadsheet.
+// Sent as plain text because Apps Script does not answer the browser's preliminary request.
+async function suggestTypes(names) {
+  const answer = await fetch(CONFIG.categories, { method: 'POST', body: JSON.stringify({ token: tokenOrError(), stores: names }), signal: AbortSignal.timeout(20000) });
+  const { types } = await answer.json();
+  if (!Array.isArray(types) || types.length !== names.length) throw new Error('no suggestions');
+  return new Map(names.map((name, i) => [name, Object.hasOwn(EXPENSE_TYPES, types[i]) ? types[i] : '']));
 }
 
 function openStatements() {
@@ -151,7 +165,7 @@ function openStatements() {
   const drop = el('label', 'dropArea', strokes(['M12 16V4', 'M7 9l5-5 5 5', 'M4 16v4h16v-4']), el('span', 'name', t('Choose the PDFs')), el('span', 'sub', t('Credit card statements, several at once')), input);
   dialog.replaceChildren(el('div', 'entry', el('div', 'top', el('h2', '', t('Add card statements')), close),
     el('label', 'field sub', el('span', '', t('Whose card is it?')), person), drop,
-    el('p', 'sub', t('The PDF is read on this device and is not sent anywhere. You review every purchase before saving.')), status));
+    el('p', 'sub', t(CONFIG.categories ? 'The PDF is read on this device and is not sent anywhere. Only the names of new stores go to Gemini, to suggest the category.' : 'The PDF is read on this device and is not sent anywhere. You review every purchase before saving.')), status));
   if (!dialog.open) dialog.showModal();
 }
 
@@ -178,6 +192,8 @@ function reviewStatements(found, person, back) {
   const summary = el('p', 'name');
   summary.setAttribute('role', 'status');
   const ownSummary = el('p', 'sub');
+  const asking = el('p', 'sub asking');
+  asking.setAttribute('role', 'status');
   const status = el('p', 'sub');
   status.setAttribute('role', 'status');
   const save = button('', 'signIn', () => add());
@@ -189,6 +205,7 @@ function reviewStatements(found, person, back) {
     const type = el('select', '', ...[...(r.type ? [] : [['', t('Choose the category')]]), ...Object.keys(EXPENSE_TYPES).map((k) => [k, expenseTypeName(k)])].map(([v, label]) => new Option(label, v)));
     type.value = r.type || '';
     type.setAttribute('aria-label', t('Category') + ', ' + r.item);
+    const hint = el('span');
     const shown = el('span', 'shown');
     const category = el('span', 'chip category', shown, strokes(['M7 10l5 5 5-5'], 'arrow'), type);
     const individual = button(t('Individual'), 'chip', () => { individual.setAttribute('aria-pressed', individual.getAttribute('aria-pressed') !== 'true'); check(); });
@@ -196,20 +213,21 @@ function reviewStatements(found, person, back) {
     individual.setAttribute('aria-pressed', 'false');
     individual.setAttribute('aria-label', t('Individual expense') + ', ' + r.item);
     const chips = el('div', 'chips', category, ...(withIndividual ? [individual] : []));
-    const box = el('div', 'purchase', el('label', '', tick, el('span', 'text', row(r.item, cadMoney(r.amount, 2), 'name'), el('span', 'sub', dayOf(r) + (r.reason ? ' · ' + t(r.reason) : '')))), chips);
+    const box = el('div', 'purchase', el('label', '', tick, el('span', 'text', row(r.item, cadMoney(r.amount, 2), 'name'), el('span', 'sub', dayOf(r) + (r.reason ? ' · ' + t(r.reason) : ''), hint))), chips);
     tick.onchange = () => check();
     // One choice is enough for every purchase at the same new store.
     type.onchange = () => { list.filter((o) => !o.typeChoice.value && storeKey(o.item) === storeKey(r.item)).forEach((o) => { o.typeChoice.value = type.value; }); check(); };
-    return { ...r, tick, typeChoice: type, individual, category, shown, chips, box };
+    return { ...r, tick, typeChoice: type, individual, category, shown, hint, chips, box };
   });
   const isOwn = (r) => r.individual.getAttribute('aria-pressed') === 'true';
   const chosen = () => list.filter((r) => r.tick.checked);
   const check = () => {
-    list.forEach((r) => { 
+    list.forEach((r) => {
       const type = r.typeChoice.value;
       r.box.classList.toggle('off', !r.tick.checked);
       r.chips.hidden = !r.tick.checked;
       r.category.classList.toggle('missing', !type);
+      r.hint.textContent = type && type === r.suggested ? ' · ' + t('suggested category') : '';
       r.shown.replaceChildren(...(type ? [expenseIcon(type)] : []), type ? expenseTypeName(type) : t('Category'));
     });
     const picked = chosen();
@@ -246,8 +264,24 @@ function reviewStatements(found, person, back) {
   close.setAttribute('aria-label', t('Close'));
   const leftOut = negatives.length ? [el('details', 'leftOut', el('summary', '', t(negatives.length === 1 ? '{0} payment or refund left out' : '{0} payments and refunds left out', negatives.length)),
     ...negatives.map((p) => row(dayOf(p) + ' · ' + p.item, cadMoney(p.amount, 2), 'sub')))] : [];
+  // Fills only what is still empty: a choice made while waiting stays.
+  const suggest = async () => {
+    const names = [...new Set(chosen().filter((r) => !r.typeChoice.value).map((r) => r.item))].slice(0, 60);
+    if (!CONFIG.categories || !names.length) return;
+    asking.textContent = t('Suggesting the category of the new stores…');
+    try {
+      const types = await suggestTypes(names);
+      if (list.some((r) => r.typeChoice.disabled)) return; // already saving
+      list.filter((r) => !r.typeChoice.value && types.get(r.item)).forEach((r) => { r.suggested = r.typeChoice.value = types.get(r.item); });
+      check();
+      asking.textContent = t('Gemini suggested the category of the new stores. Check them before adding.');
+    } catch {
+      asking.textContent = t('Could not suggest the categories now. Choose them in the list.');
+    }
+  };
   check();
-  dialog.replaceChildren(el('div', 'entry', el('div', 'top', el('h2', '', t('Review the purchases of {0}', person)), close), summary, ownSummary,
+  dialog.replaceChildren(el('div', 'entry', el('div', 'top', el('h2', '', t('Review the purchases of {0}', person)), close), summary, ownSummary, asking,
     el('div', 'purchases', ...list.map((r) => r.box)), ...leftOut, status, save, button(t('Choose another file'), 'action', back)));
   dialog.scrollTop = 0;
+  suggest();
 }
