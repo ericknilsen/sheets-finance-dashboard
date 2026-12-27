@@ -430,3 +430,12 @@ main:not([data-section=overview]) [data-view=overview], main:not([data-section=a
 .wideOnly { display: none; }
 @media (min-width: 900px) { .narrowOnly { display: none; } h2.wideOnly { display: block; } .donut.wideOnly { display: grid; } }
 .header.tappable .row.sub > :last-child::after { content: none; }
+
+/* Split of the month */
+.splitCard { margin-top: 12px; }
+.splitCard .action.soft { margin-top: 16px; }
+.track.splitBar { height: 14px; margin: 10px 0 8px; }
+.splitBar i:first-child { border-radius: 4px 0 0 4px; }
+.splitBar i:last-child { border-radius: 0 4px 4px 0; }
+.splitPerson { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.splitMonth { margin-top: 16px; }
