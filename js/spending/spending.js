@@ -83,8 +83,7 @@ function buildSpending(tabs) {
   return { spending, payments, income, incomes, shares, canBeIndividual, warnings };
 }
 
-// ---- Split by salary, from January 2027 on: each month has its own proportion ----
-const SALARY_SPLIT = '2027-01';
+// ---- Split by salary: each month has its own proportion ----
 const SALARY_COLUMNS = ['Month', 'Person', 'Salary'];
 
 // The fixed proportion of each person, from the Aggregate tab, with the salaries of each month from the Salaries tab in `salaries`:
@@ -110,7 +109,7 @@ function salaryIn(name, month, shares) {
 }
 // The proportion of a month: by salary once both are filled in; until then, the fixed one.
 function sharesIn(month, shares) {
-  if (month < SALARY_SPLIT || shares.length !== 2) return { list: shares, fixed: true };
+  if (shares.length !== 2) return { list: shares };
   const salaries = shares.map((p) => salaryIn(p.name, month, shares));
   const total = salaries.reduce((s, v) => s + (v || 0), 0);
   const ready = salaries.every((v) => v !== null) && total > 0;
@@ -127,9 +126,8 @@ function splitBar(list) {
 
 // Split of the month: the proportion and the salaries behind it.
 function splitCard(month, shares) {
-  const { list, salaries, ready, fixed } = sharesIn(month, shares);
+  const { list, salaries, ready } = sharesIn(month, shares);
   const box = el('div', 'box block splitCard', row(t('Split of {0}', monthName(month, { month: 'long' })), splitRatio(list), 'name'), splitBar(list));
-  if (fixed) { box.append(el('p', 'sub', t('Until December 2026, the split is fixed.'))); return box; }
   if (!ready) box.append(el('p', 'sub', t(salaries.every((v) => v === 0) ? 'With no salaries, the {0} split applies.' : 'The {0} split applies until both salaries are filled in.', splitRatio(shares))));
   list.forEach((p, i) => box.append(el('div', 'splitPerson', row(el('span', '', el('i', 'dot c' + (i ? 3 : 1)), p.name), salaries[i] === null ? t('to fill in') : cadMoney(salaries[i]), salaries[i] === null ? 'sub' : 'name'))));
   if (ready) box.append(el('p', 'sub', t('Per paycheque, every two weeks. It applies until someone changes it.')));
@@ -199,14 +197,14 @@ async function saveSalaries(token, month, changes) {
   await sendExpense(token, updates.flat(), 'Salaries');
 }
 
-// The split of each month since it began to follow the salaries.
+// When the split changed: only a new salary changes it, so there is one line per change and not per month.
 function splitHistory(shares, current) {
   if (shares.length !== 2) return [];
-  const months = [];
-  for (let m = SALARY_SPLIT; m <= current; m = monthOf(new Date(Number(m.slice(0, 4)), Number(m.slice(5)), 1))) months.push(m);
-  if (!months.length) return [];
-  return [el('h2', '', t('Split by month')), el('div', 'box block', el('div', 'tripLegend sub', ...shares.map((p, i) => el('span', '', el('i', 'dot c' + (i ? 3 : 1)), p.name))),
-    ...months.reverse().map((m) => { const s = sharesIn(m, shares); return el('div', 'splitMonth', row(monthName(m), splitRatio(s.list) + (s.ready ? '' : ' · ' + t('no salaries')), 'name'), splitBar(s.list)); }))];
+  const changes = [...shares.salaries.keys()].filter((m) => m <= current).sort().map((m) => ({ month: m, ...sharesIn(m, shares) }))
+    .filter((s, i, all) => !i || s.ready !== all[i - 1].ready || s.list[0].share !== all[i - 1].list[0].share);
+  if (!changes.length) return [];
+  return [el('h2', '', t('Split over time')), el('div', 'box block', el('div', 'tripLegend sub', ...shares.map((p, i) => el('span', '', el('i', 'dot c' + (i ? 3 : 1)), p.name))),
+    ...changes.reverse().map((s) => el('div', 'splitMonth', row(t('Since {0}', monthName(s.month)), splitRatio(s.list) + (s.ready ? '' : ' · ' + t('no salaries')), 'name'), splitBar(s.list))))];
 }
 
 // Same calculation as the Aggregate tab: what each one spent and paid to the other, against their share in the month of each expense.
@@ -772,5 +770,5 @@ function spendingTrend(data, months, current, goTo) {
   return [el('h2', '', t('Spending over time')),
     ...(several ? [el('div', 'scroller', tabsFor('spendingPerson', [['', 'Total'], ...people.map((p) => [p.name, p.name])]))] : []),
     tabsFor('spendingPeriod', MONTH_OR_YEAR), box,
-    ...(person && data.shares.length === 2 ? [el('p', 'sub', current >= SALARY_SPLIT ? t('Their part of shared spending and trips, by the split of each month, plus individual expenses') : t(person.spending.some((g) => g.type === TRIPS) ? '{0}% of shared spending, plus individual expenses and their part of the trips' : person.spending.some((g) => g.individual) ? '{0}% of shared spending, plus individual expenses' : '{0}% of total spending', fmt(data.shares.find((p) => p.name === person.name).share * 100, 0)))] : [])];
+    ...(person && data.shares.length === 2 ? [el('p', 'sub', t('Their part of shared spending and trips, by the split of each month, plus individual expenses'))] : [])];
 }
