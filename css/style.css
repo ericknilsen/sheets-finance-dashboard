@@ -404,11 +404,27 @@ main:not([data-section=overview]) [data-view=overview], main:not([data-section=a
 .cancelMove { display: block; width: 100%; margin-top: 8px; }
 #trips .monthBar { width: auto; }
 #trips > .notice, #trips > .saved { margin: 0 0 12px; }
-.stem .onTrips { background: #008a17; border-bottom: 2px solid var(--surface); opacity: .55; }
-.stem .onTrips + i { border-radius: 0; }
+.stem .part { border-bottom: 2px solid var(--surface); opacity: .55; }
+.stem .part + i { border-radius: 0; }
+.stem .onTrips { background: #008a17; }
+.stem .onIndividual { background: #8494b2; opacity: .75; }
+.overview .track { gap: 0; }
+.overview .track i { box-sizing: border-box; border-radius: 0; }
+.overview .track i:first-of-type { border-radius: 7px 0 0 7px; }
+.overview .track i:last-of-type { border-radius: 0 7px 7px 0; }
+.overview .track i:only-of-type { border-radius: 7px; }
+.overview .track .part { min-width: 5px; border-left: 2px solid var(--surface); }
+.overview .track .onTrips { background: #008a17; }
+:root[data-theme=dark] .overview .track .onTrips { background: #0aac23; }
+.overview .track .onIndividual { background: #8494b2; }
+:root[data-theme=dark] .overview .track .onIndividual { background: #9aa9c4; }
+.swatch.toneSwatch { height: 10px; border-radius: 3px; background: var(--tone); }
 :root[data-theme=dark] .stem .onTrips { background: #0aac23; }
 .swatch.tripsSwatch { height: 10px; border-radius: 3px; background: #008a17; }
 :root[data-theme=dark] .swatch.tripsSwatch { background: #0aac23; }
+:root[data-theme=dark] .stem .onIndividual { background: #9aa9c4; }
+.swatch.individualSwatch { height: 10px; border-radius: 3px; background: #8494b2; }
+:root[data-theme=dark] .swatch.individualSwatch { background: #9aa9c4; }
 .header.tappable .row ~ .row > :last-child::after { content: none; }
 
 .backLink { display: inline-flex; align-items: center; margin: 0 0 4px; }
