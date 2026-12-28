@@ -2,7 +2,7 @@
 const EXPENSE_TYPES = {
   Housing: ['Housing', 'Moradia', 1], Grocery: ['Grocery', 'Mercado', 2], Restaurants: ['Restaurants', 'Restaurantes', 7],
   Transportation: ['Transportation', 'Transporte', 3],
-  Utilities: ['Utilities', 'Contas', 4], Other: ['Other', 'Outros', 5],
+  Utilities: ['Utilities', 'Contas', 4], 'Personal Care': ['Personal care', 'Cuidados pessoais', 8], Other: ['Other', 'Outros', 5],
 };
 // Names the categories had before; a row that still has one counts in the new category.
 const OLD_TYPES = { House: 'Housing', Groceries: 'Grocery', Food: 'Grocery', Car: 'Transportation' };
@@ -17,6 +17,7 @@ const EXPENSE_ICONS = {
   Restaurants: ['M7 3v18', 'M4 3v5a3 3 0 0 0 6 0V3', 'M17 21v-7h-2.5V7c0-2.5 1-4 2.5-4z'],
   Transportation: ['M3.5 17v-4.5L6 6.5h12l2.5 6V17z', 'M3.5 12.5h17', 'M6.5 17v2.5', 'M17.5 17v2.5'],
   Utilities: ['M13 2.5L5 13.5h6l-1 8 8-11h-6z'],
+  'Personal Care': ['M12 20S4 15.2 4 9.3A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 8 2.3C20 15.2 12 20 12 20z'],
   Other: ['M3.5 3.5h8l9 9-8 8-9-9z', 'M8 8v.01'],
 };
 const expenseColor = (type) => 'c' + (type === TRIPS ? 6 : Object.hasOwn(EXPENSE_TYPES, type) ? EXPENSE_TYPES[type][2] : 0);
