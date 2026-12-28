@@ -222,7 +222,8 @@ function whenText(trip) {
   return [dates, ...(tripDays(trip) ? [daysText(tripDays(trip))] : []), ...(wait > 0 ? [wait === 1 ? t('tomorrow') : t('in {0} days', wait)] : isAhead(trip) ? [t('happening now')] : [])].join(' · ');
 }
 
-function yearOfTrips({ trips, shares, budgets }) {
+// The year on screen, the same one in Year and Compare, with the arrows to change it.
+function yearPicker(trips, budgets) {
   const thisYear = new Date().getFullYear();
   const years = [...new Set([...trips.map((v) => v.year), ...budgets.keys(), thisYear])].sort();
   const year = years.includes(state.tripYear) ? state.tripYear : thisYear;
@@ -234,6 +235,11 @@ function yearOfTrips({ trips, shares, budgets }) {
     return b;
   };
   const heading = el('div', 'month', arrow('‹', 'Previous year', years[k - 1]), el('div', 'tripName name', String(year)), arrow('›', 'Next year', years[k + 1]));
+  return { year, bar: el('div', 'monthBar', heading) };
+}
+
+function yearOfTrips({ trips, shares, budgets }) {
+  const { year, bar } = yearPicker(trips, budgets);
   const list = trips.filter((v) => v.year === year);
   const spent = sumAmounts(list.map((v) => ({ amount: v.total })));
   const planned = list.reduce((s, v) => s + v.budget, 0);
@@ -241,18 +247,13 @@ function yearOfTrips({ trips, shares, budgets }) {
   // What is still free: each trip takes its budget, or what it already cost if that is more.
   const free = budget - list.reduce((s, v) => s + Math.max(v.budget, v.total), 0);
 
-  const now = new Date();
-  const since = monthOf(new Date(now.getFullYear(), now.getMonth() - 11, 1));
-  const lastTwelveMonths = sumAmounts(tripSpending().filter((g) => g.month >= since && g.month <= monthOf(now)));
-
   const box = el('div', 'box block overview');
   if (budget) {
     box.classList.add(budgetTone(spent, budget, list.some(isAhead)));
     box.append(el('div', 'row headline', el('div', 'total', cadMoney(spent)), el('div', '', el('div', 'usage', Math.floor(share(spent, budget) * 100 + 1e-9) + '%'), el('div', 'sub', t('of the budget')))),
       budgetTrack(spent, budget), row(el('span', 'name' + (spent > budget ? ' down' : ''), t(spent > budget ? '{0} over the budget' : '{0} remaining', cadMoney(Math.abs(budget - spent)))), t('Budget {0}', cadMoney(budget))));
   } else box.append(el('div', 'total', cadMoney(spent)), el('p', 'sub', t('No budget for {0} yet.', year)));
-  box.append(el('div', 'tripPeople', ...shares.map((p) => row(p.name, cadMoney(list.reduce((s, v) => s + tripAmount(v, null, p, shares), 0)))),
-    row(t('Paid in the last 12 months'), cadMoney(lastTwelveMonths), 'perDay')),
+  box.append(el('div', 'tripPeople', ...shares.map((p) => row(p.name, cadMoney(list.reduce((s, v) => s + tripAmount(v, null, p, shares), 0))))),
   button(t(budget ? 'Edit budget' : 'Set budget'), 'action soft', () => openBudget(year, list, budgets)));
 
   const cards = list.map((trip) => {
@@ -270,7 +271,7 @@ function yearOfTrips({ trips, shares, budgets }) {
     renderTrips();
     document.querySelector('#trips [data-share="' + p.type + '"]')?.focus({ preventScroll: true });
   };
-  return [el('div', 'twoColumns', el('div', '', el('div', 'monthBar', heading), box,
+  return [el('div', 'twoColumns', el('div', '', bar, box,
     ...(types.length ? [el('h2', 'wideOnly', t('By category')), el('div', 'box donut withMarks wideOnly', ...donutParts(types, selected, open, tripTypeName, tripIcon, t('Total')))] : [])),
   el('div', '', el('h2', '', t('Trips')), list.length ? el('div', 'box', ...cards, ...freeRow) : el('p', 'sub', t('No trips in {0}.', year)),
     button('+ ' + t('Add trip'), 'action soft', () => openTrip()),
@@ -330,8 +331,32 @@ async function saveBudgets(token, year, from, to, changes) {
 
 // ---- Compare ----
 
+// One column per year, by the date each trip starts; tapping it chooses the year of the list. People share the same scale, so they can be compared.
+function tripYears(trips, year, person, shares) {
+  const totalOf = (y, p) => trips.filter((v) => v.year === y).reduce((s, v) => s + tripAmount(v, null, p, shares), 0);
+  const years = [...new Set([...trips.map((v) => v.year), year])].sort();
+  const maximum = Math.max(...years.flatMap((y) => (person ? shares : [undefined]).map((p) => totalOf(y, p))));
+  return el('div', 'box block', columnChart('years', (top) => years.map((y) => {
+    const amount = totalOf(y, person);
+    const b = button('', 'column', () => {
+      state.tripYear = y;
+      state.yearType = state.tripNotice = null;
+      renderTrips();
+      document.querySelector('#trips [data-year="' + y + '"]')?.focus({ preventScroll: true });
+    });
+    b.append(stem(amount, top), el('span', 'sub', String(y)), el('span', 'yearAmount', cadMoney(amount)));
+    b.dataset.year = y;
+    b.dataset.tip = y + '\n' + cadMoney(amount);
+    b.setAttribute('aria-label', y + ', ' + cadMoney(amount));
+    b.setAttribute('aria-pressed', y === year);
+    return b;
+  }), maximum));
+}
+
 // Every bar has the full width and shows how that trip was spent; the size of each trip is in the numbers and in the order.
-function compareTrips({ trips, shares }) {
+function compareTrips({ trips, shares, budgets }) {
+  const { year, bar } = yearPicker(trips, budgets);
+  const list = trips.filter((v) => v.year === year);
   const person = shares.find((p) => p.name === state.tripPerson);
   const pills = (key, options, className) => el('div', 'options ' + className, ...options.map(([k, label]) => {
     const b = button(label, '', () => {
@@ -344,8 +369,12 @@ function compareTrips({ trips, shares }) {
     b.setAttribute('aria-pressed', (key === 'tripSort' ? state.tripSort : person?.name || '') === k);
     return b;
   }));
-  const rows = trips.map((trip) => { const total = tripAmount(trip, null, person, shares); return { trip, total, perDay: tripDays(trip) && total ? total / tripDays(trip) : null }; }).filter((v) => v.total > 0);
-  if (!rows.length) return [el('p', 'sub', t('No expenses on the trips yet.'))];
+  const rows = list.map((trip) => { const total = tripAmount(trip, null, person, shares); return { trip, total, perDay: tripDays(trip) && total ? total / tripDays(trip) : null }; }).filter((v) => v.total > 0);
+  const sorting = el('div', 'scroller', pills('tripSort', [['recent', t('Most recent')], ['cost', t('Highest cost')], ['perDay', t('Cost per day')]], 'periods'));
+  const people = shares.length > 1 ? [pills('tripPerson', [['', t('Total')], ...shares.map((p) => [p.name, p.name])], 'periods')] : [];
+  const layout = (...content) => [el('div', 'twoColumns', el('div', '', el('h2', '', t('Trips by year')), ...people, tripYears(trips, year, person, shares)), el('div', '', bar, ...content))];
+  if (!list.length) return layout(el('p', 'sub', t('No trips in {0}.', year)));
+  if (!rows.length) return layout(el('p', 'sub', t('No expenses on the trips yet.')));
   const order = { recent: (a, b) => b.trip.date - a.trip.date, cost: (a, b) => b.total - a.total, perDay: (a, b) => (b.perDay || 0) - (a.perDay || 0) }[state.tripSort];
   const timed = rows.filter((v) => v.perDay);
   const averageDay = timed.length ? timed.reduce((s, v) => s + v.total, 0) / timed.reduce((s, v) => s + tripDays(v.trip), 0) : null;
@@ -359,10 +388,9 @@ function compareTrips({ trips, shares }) {
       tripBar(trip, total, person, shares), el('div', 'sub', main.map(([type, v]) => tripTypeName(type) + ' ' + pct(v, 0)).join(' · ')));
     return el('div', 'group tripShare', b);
   });
-  return [el('div', 'narrow', el('div', 'scroller', pills('tripSort', [['recent', t('Most recent')], ['cost', t('Highest cost')], ['perDay', t('Cost per day')]], 'periods')),
-    ...(shares.length > 1 ? [pills('tripPerson', [['', t('Total')], ...shares.map((p) => [p.name, p.name])], 'periods')] : []),
+  return layout(sorting,
     el('div', 'box', el('div', 'block', el('div', 'tripLegend sub', ...used.map((type) => el('span', '', el('i', 'dot c' + TRIP_TYPES[type][2]), tripTypeName(type))))), ...cards,
-      ...(rows.length > 1 ? [el('div', 'group block', row(t('Average per trip'), cadMoney(rows.reduce((s, v) => s + v.total, 0) / rows.length)), ...(averageDay ? [row(t('Average per day'), cadMoney(averageDay))] : []))] : [])))];
+      ...(rows.length > 1 ? [el('div', 'group block', row(t('Average per trip'), cadMoney(rows.reduce((s, v) => s + v.total, 0) / rows.length)), ...(averageDay ? [row(t('Average per day'), cadMoney(averageDay))] : []))] : [])));
 }
 
 // Shows what was done, with the option to undo.
