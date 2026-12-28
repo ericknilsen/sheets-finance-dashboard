@@ -94,7 +94,7 @@ A personal dashboard for investments, household spending and trips, designed for
 - The cost of each trip, with a donut showing the share of each category, and what each person pays: everything follows the household split of the month it was paid.
 - Each category holds its own expenses. An expense entered in Household spending can be moved to a trip, keeping who paid.
 - With an end date, the cost per day, counting the first and the last day.
-- The total of the trips of each year side by side, for everyone or for one person.
+- The total of the trips of each year side by side, with a mark at the budget of each year, for everyone or for one person.
 - A comparison of how each trip of the year was spent, sorted by date, total cost or cost per day, in total or for one person.
 - Trip expenses with a payer count in the settlement, each with its own split.
 - Trip expenses count in the spending totals, in the month of their own date, and in each person's average and goal. The individual items stay on this screen.
