@@ -354,7 +354,10 @@ function renderSpending() {
   const k = withPayments.indexOf(month);
   const goTo = (m) => { state.month = m; state.expenseNotice = state.paymentNotice = null; state.openTypes.clear(); renderSpending(); animateCharts('.monthLayout'); };
   const ofMonth = all.filter((g) => g.month === month);
-  const consumption = ofMonth.filter((g) => !isExtra(g));
+  // For one person: their individual expenses plus their part of the shared ones, trips included.
+  const person = chosenPerson(data.shares);
+  const ofPerson = (list) => (person ? splitSpending({ spending: list, shares: data.shares }).filter((g) => g.person === person.name && g.amount) : list);
+  const consumption = ofPerson(ofMonth.filter((g) => !isExtra(g)));
   const total = sumAmounts(consumption);
 
   const arrow = (sign, label, m) => {
@@ -367,14 +370,19 @@ function renderSpending() {
   const heading = el('div', 'month', arrow('‹', 'Previous month', withPayments[k - 1]), monthLabel, arrow('›', 'Next month', withPayments[k + 1]));
 
   // The same average as the dashed line in the chart.
-  const { average } = lastTwelve(all, months, current);
+  const { average } = lastTwelve(ofPerson(all), months, current);
   const navAdd = document.querySelector('.navAdd');
   if (navAdd && state.screen === 'spending') navAdd.disabled = false;
   if (state.section.spending === 'history') {
     return box.replaceChildren(...warnings, el('div', 'twoColumns', el('div', '', ...spendingTrend({ ...data, spending: all }, months, current, goTo)),
-      el('div', '', el('h2', '', t('Spending by type')), ...spendingDonut(all, months, current), ...splitHistory(data.shares, current))));
+      el('div', '', el('h2', '', t('Spending by type') + (person ? ' · ' + person.name : '')), ...spendingDonut(ofPerson(all), months, current), ...splitHistory(data.shares, current))));
   }
-  const summary = [monthOverview(total, data.income * LIMIT, average, month === current)];
+  const overview = monthOverview(total, (person ? data.incomes.get(person.name) || 0 : data.income) * LIMIT, average, month === current);
+  if (person) {
+    const individual = sumAmounts(consumption.filter((g) => g.individual));
+    overview.append(el('div', 'tripPeople', row(t('Individual expenses'), cadMoney(individual, 2)), row(t('Part of the shared expenses ({0})', pct(shareIn(person, month, data.shares), 0)), cadMoney(total - individual, 2))));
+  }
+  const summary = [...(data.shares.length === 2 ? [el('div', 'scroller', tabsFor('spendingPerson', [['', 'Total'], ...data.shares.map((p) => [p.name, p.name])]))] : []), overview];
   const balance = settlement(data.spending, data.payments, data.shares, tripItems());
   if (balance) {
     const settled = balance.amount < 0.005;
@@ -496,7 +504,7 @@ function transferLinks(amount, summary) {
 
 // One entry; tapping it opens the edit form.
 function tappable(g, ...content) {
-  return asButton(() => openExpense(g), content);
+  return asButton(() => openExpense(g.whole || g), content); // the part of one person opens the whole expense
 }
 
 function asButton(onTap, content) {
@@ -557,7 +565,7 @@ function categoryList(spending, total) {
       row(t(list.length === 1 ? '{0} entry' : '{0} entries', list.length), pct(share(v, total)), 'sub'));
     const items = !isOpen ? [] : type === TRIPS ? [tripTotals(list)] : [el('div', 'items', ...[...list].sort((a, b) => b.date - a.date || b.amount - a.amount).map((g) => tappable(g,
       row(g.item || expenseTypeName(type), cadMoney(g.amount, 2)),
-      el('div', 'sub', g.date.toLocaleDateString(Language.local(), { day: 'numeric', month: 'short' }) + ' · ' + g.person + (g.individual ? ' · ' + t('Individual') : '')))))];
+      el('div', 'sub', g.date.toLocaleDateString(Language.local(), { day: 'numeric', month: 'short' }) + ' · ' + (g.whole ? t('{0} in total, paid by {1}', cadMoney(g.whole.amount, 2), g.whole.person) : g.person) + (g.individual ? ' · ' + t('Individual') : '')))))];
     return el('div', 'group', header, ...items);
   }));
 }
@@ -745,12 +753,15 @@ function twelveMonths({ spending, income }, months, current, goTo, maximum = 0) 
     ...lines.map((l) => row(el('span', '', el('i', 'swatch ' + l.color), l.label), cadMoney(l.amount), 'average')));
 }
 
+// The person chosen in the tabs, the same one in Month and History; without a split between two people, there is only the total.
+const chosenPerson = (shares) => (shares.length === 2 && shares.find((p) => p.name === state.spendingPerson)) || null;
+
 // Each person's share: shared spending split by the proportion of its month, no matter who paid or when they settled up.
 // Individual expenses go entirely to the person who paid.
 // Without a split between two people, who paid is what counts.
 function splitSpending({ spending, shares }) {
   const consumption = spending.filter((g) => !isExtra(g));
-  return shares.length === 2 ? consumption.flatMap((g) => g.individual ? [g] : shares.map((p) => ({ ...g, person: p.name, amount: g.type === TRIPS ? itemShare(g.source, p, shares) : g.amount * shareIn(p, g.month, shares) }))) : consumption;
+  return shares.length === 2 ? consumption.flatMap((g) => g.individual ? [g] : shares.map((p) => ({ ...g, whole: g, person: p.name, amount: g.type === TRIPS ? itemShare(g.source, p, shares) : g.amount * shareIn(p, g.month, shares) }))) : consumption;
 }
 
 // Spending over time: everyone's or one person's. People share the same scale, so they can be compared.
