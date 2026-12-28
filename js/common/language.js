@@ -224,6 +224,7 @@ const PORTUGUESE = {
   'Net worth over time': 'Evolução do patrimônio',
   'Period': 'Período',
   'Last 12 months': 'Últimos 12 meses',
+  '{0} in the whole trip': '{0} na viagem toda',
   'Trips by year': 'Viagens por ano',
   'By year': 'Por ano',
   'Screen': 'Tela',
