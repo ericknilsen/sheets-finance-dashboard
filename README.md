@@ -78,8 +78,8 @@ A personal dashboard for investments, household spending and trips, designed for
 
 **Household spending**, in two sections: Month and History
 
-- Spending of the month by category (housing, grocery, restaurants, transportation, utilities, personal care, other and trips), with a bar showing how much of the limit (70% of income) was used, how much is left, and the average of the last 12 closed months. It can be seen for one person: individual expenses plus their part of each shared one, against 70% of their own income.
-- Spending trend for the last 12 months or by year, in total or for one person, with trips in a color of their own, and a donut with the share of each category. Choosing trips, there or in the month, lists each one with its total and opens it.
+- Spending of the month by category (housing, grocery, restaurants, transportation, utilities, personal care, other and trips), with a bar showing how much of the limit (70% of income) was used and how much of it went to individual expenses and trips, how much is left, and the average of the last 12 closed months. It can be seen for one person: individual expenses plus their part of each shared one, against 70% of their own income.
+- Spending trend for the last 12 months or by year, in total or for one person, with individual expenses and trips each in a color of their own, and a donut with the share of each category. Choosing trips, there or in the month, lists each one with its total and opens it.
 - Settlement between two people: who owes, to whom and how much, trips included.
 - A split in proportion to each person's paycheque. A salary applies from its month on, until someone changes it; without both, the fixed split of the spreadsheet applies. The history shows when the split changed.
 - Individual expenses, which stay out of the split and count only for the person who paid.
