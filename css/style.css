@@ -223,6 +223,8 @@ main:not([data-screen=spending]) #spending, main:not([data-screen=trips]) #trips
 .years { display: flex; justify-content: space-around; }
 .years .column { flex: 1; min-width: 0; }
 .years .stem i { max-width: 64px; }
+.years .stem { position: relative; }
+.budgetMark { position: absolute; left: 50%; width: min(84px, 100%); margin-bottom: -1px; border-top: 2px solid var(--alert); transform: translateX(-50%); }
 .yearAmount { font-size: 13px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .average + .average { margin-top: 4px; }
 .chart { position: relative; padding: 8px 0 0 48px; }
