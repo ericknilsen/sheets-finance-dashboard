@@ -526,6 +526,19 @@ function monthPayments(payments) {
   }));
 }
 
+// The trips behind an amount, most expensive first; tapping one opens it on the Trips screen.
+// When part of a trip was paid in another period, its whole cost goes along.
+function tripTotals(list) {
+  const byTrip = new Map();
+  list.forEach((g) => byTrip.set(g.trip, (byTrip.get(g.trip) || 0) + g.amount));
+  return el('div', 'items tripTotals', ...[...byTrip].sort((a, b) => b[1] - a[1]).map(([trip, amount]) => {
+    const b = asButton(() => showTrip(trip), [row(trip.name, cadMoney(amount, 2)),
+      el('div', 'sub', whenText(trip) + (Math.abs(trip.total - amount) > 0.005 ? ' · ' + t('{0} in the whole trip', cadMoney(trip.total, 2)) : ''))]);
+    b.dataset.trip = trip.name;
+    return b;
+  }));
+}
+
 function categoryList(spending, total) {
   const groups = new Map();
   spending.forEach((g) => groups.set(g.type, [...(groups.get(g.type) || []), g]));
@@ -533,19 +546,18 @@ function categoryList(spending, total) {
     const isOpen = state.openTypes.has(type);
     const i = el('i', 'color ' + expenseColor(type));
     i.style.width = Math.max(0, Math.min(1, share(v, total))) * 100 + '%';
-    const header = button('', type === TRIPS ? 'header tappable' : 'header', () => {
-      if (type === TRIPS) return showTrip(list[0].trip);
+    const header = button('', 'header', () => {
       if (!state.openTypes.delete(type)) state.openTypes.add(type);
       renderSpending();
       document.querySelector('#spending [data-type="' + CSS.escape(type) + '"]')?.focus({ preventScroll: true });
     });
     header.dataset.type = type;
-    if (type !== TRIPS) header.setAttribute('aria-expanded', isOpen);
+    header.setAttribute('aria-expanded', isOpen);
     header.append(row(el('span', 'withIcon', expenseIcon(type), el('span', '', expenseTypeName(type))), cadMoney(v), 'name'), el('div', 'track', i),
       row(t(list.length === 1 ? '{0} entry' : '{0} entries', list.length), pct(share(v, total)), 'sub'));
-    const items = isOpen ? [el('div', 'items', ...[...list].sort((a, b) => b.date - a.date || b.amount - a.amount).map((g) => tappable(g,
+    const items = !isOpen ? [] : type === TRIPS ? [tripTotals(list)] : [el('div', 'items', ...[...list].sort((a, b) => b.date - a.date || b.amount - a.amount).map((g) => tappable(g,
       row(g.item || expenseTypeName(type), cadMoney(g.amount, 2)),
-      el('div', 'sub', g.date.toLocaleDateString(Language.local(), { day: 'numeric', month: 'short' }) + ' · ' + g.person + (g.individual ? ' · ' + t('Individual') : '')))))] : [];
+      el('div', 'sub', g.date.toLocaleDateString(Language.local(), { day: 'numeric', month: 'short' }) + ' · ' + g.person + (g.individual ? ' · ' + t('Individual') : '')))))];
     return el('div', 'group', header, ...items);
   }));
 }
@@ -586,6 +598,8 @@ function spendingDonut(spending, months, current) {
     document.querySelector('#spending [data-share="' + CSS.escape(p.type) + '"]')?.focus({ preventScroll: true });
   };
   const parts = donutParts(shares, selected, open, expenseTypeName, expenseIcon, t(averaged ? 'per month' : 'Total'));
+  // In the average the trips keep their own totals, since a trip does not happen every month.
+  if (selected?.type === TRIPS) parts[1].querySelector('[data-share="' + TRIPS + '"]').after(tripTotals(spending.filter((g) => g.type === TRIPS && dialog.includes(g.month))));
   const shortLabel = (m) => monthName(m, { month: 'short', year: 'numeric' });
   return [tabs, el('div', 'box donut withMarks', ...parts),
     el('p', 'sub', dialog.length > 1 ? t('{0} to {1}', shortLabel(dialog[0]), shortLabel(dialog[dialog.length - 1])) : shortLabel(dialog[0]))];
