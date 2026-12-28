@@ -88,13 +88,14 @@ A personal dashboard for investments, household spending and trips, designed for
 
 **Trips**, in two sections: Year and Compare
 
-- Every trip of the year in one list, with the total against the budget of the year, what each person pays, the share of each category, and what was paid in the last 12 months.
+- Every trip of the year in one list, with the total against the budget of the year, what each person pays, and the share of each category.
 - A budget for the year and one for each trip, edited in the same place. Each bar is measured against the budget of its own trip, so a cheap trip is as easy to read as an expensive one.
 - Tapping a trip opens its details.
 - The cost of each trip, with a donut showing the share of each category, and what each person pays: everything follows the household split of the month it was paid.
 - Each category holds its own expenses. An expense entered in Household spending can be moved to a trip, keeping who paid.
 - With an end date, the cost per day, counting the first and the last day.
-- A comparison of how each trip was spent, sorted by date, total cost or cost per day, in total or for one person.
+- The total of the trips of each year side by side, for everyone or for one person.
+- A comparison of how each trip of the year was spent, sorted by date, total cost or cost per day, in total or for one person.
 - Trip expenses with a payer count in the settlement, each with its own split.
 - Trip expenses count in the spending totals, in the month of their own date, and in each person's average and goal. The individual items stay on this screen.
 
@@ -145,7 +146,6 @@ A second Apps Script, in a project of its own, runs every morning and checks whe
 | Split of the month | Each paycheque ÷ both paycheques, with the latest value of each person up to that month in the `Salaries` tab. Without both, the proportion in the `Aggregate` tab. The `Split` tab repeats this rule for the spreadsheet's own totals and the payday email |
 | Average spending | Last 12 closed months, trips included, each expense in the month of its date |
 | Trips of the year | Every trip that starts in that year, with all its expenses, even the ones paid the year before |
-| Trips paid in the last 12 months | Trip expenses by their own date, the current month included |
 | Trip cost per day | Total of the trip ÷ days, counting the first and the last |
 
 Extra mortgage payments count in the settlement, but not in the spending average or limit: they pay down debt, they are not consumption.
