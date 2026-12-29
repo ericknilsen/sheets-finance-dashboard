@@ -113,6 +113,7 @@ const PORTUGUESE = {
   'Over the year by': 'Passa do ano em',
   'With no amount for the year, the sum of the trips counts.': 'Sem um valor para o ano, vale a soma das viagens.',
   'Budget for {0}': 'Orçamento de {0}',
+  'Their part of the {0} budget ({1})': 'Parte no orçamento de {0} ({1})',
   'Whole year, in CAD': 'Ano inteiro, em CAD',
   '{0} spent': '{0} gastos',
   'nothing spent yet': 'nada gasto ainda',
