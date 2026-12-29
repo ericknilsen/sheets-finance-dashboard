@@ -334,12 +334,14 @@ async function saveBudgets(token, year, from, to, changes) {
 // ---- Compare ----
 
 // One column per year, by the date each trip starts; tapping it chooses the year of the list. People share the same scale, so they can be compared.
-// The red mark is the budget of each year; it belongs to everyone, so it only shows in the total.
+// The red mark is the budget of each year. For one person, it is their part of it, by the split of the salaries over that year:
+// the average of its 12 months, since a salary may change and a trip may be paid at any time.
+const yearShare = (person, year, shares) => Array.from({ length: 12 }, (_, i) => shareIn(person, year + '-' + String(i + 1).padStart(2, '0'), shares)).reduce((s, v) => s + v, 0) / 12;
 function tripYears(trips, budgets, year, person, shares) {
   const totalOf = (y, p) => trips.filter((v) => v.year === y).reduce((s, v) => s + tripAmount(v, null, p, shares), 0);
-  const budgetOf = (y) => (person ? 0 : yearBudget(y, trips, budgets));
+  const budgetOf = (y, p) => yearBudget(y, trips, budgets) * (p ? yearShare(p, y, shares) : 1);
   const years = [...new Set([...trips.map((v) => v.year), ...budgets.keys(), year])].sort();
-  const maximum = Math.max(...years.flatMap((y) => [budgetOf(y), ...(person ? shares : [undefined]).map((p) => totalOf(y, p))]));
+  const maximum = Math.max(...years.flatMap((y) => (person ? shares : [undefined]).flatMap((p) => [budgetOf(y, p), totalOf(y, p)])));
   const chart = columnChart('years', (top) => years.map((y) => {
     const amount = totalOf(y, person);
     const b = button('', 'column', () => {
@@ -348,7 +350,7 @@ function tripYears(trips, budgets, year, person, shares) {
       renderTrips();
       document.querySelector('#trips [data-year="' + y + '"]')?.focus({ preventScroll: true });
     });
-    const budget = budgetOf(y);
+    const budget = budgetOf(y, person);
     const column = stem(amount, top);
     if (budget) {
       const mark = el('span', 'budgetMark');
@@ -362,8 +364,9 @@ function tripYears(trips, budgets, year, person, shares) {
     b.setAttribute('aria-pressed', y === year);
     return b;
   }), maximum);
-  const budget = budgetOf(year);
-  return el('div', 'box block', chart, ...(person ? [] : [budget ? row(el('span', '', el('i', 'swatch limit'), t('Budget for {0}', year)), cadMoney(budget), 'average') : el('p', 'sub', t('No budget for {0} yet.', year))]));
+  const budget = budgetOf(year, person);
+  const label = person ? t('Their part of the {0} budget ({1})', year, pct(yearShare(person, year, shares), 0)) : t('Budget for {0}', year);
+  return el('div', 'box block', chart, budget ? row(el('span', '', el('i', 'swatch limit'), label), cadMoney(budget), 'average') : el('p', 'sub', t('No budget for {0} yet.', year)));
 }
 
 // Every bar has the full width and shows how that trip was spent; the size of each trip is in the numbers and in the order.
