@@ -707,11 +707,13 @@ function periodLeft(period, salary, spending, extras, months, current) {
   const [spent, extra] = [whole(spending), whole(extras)];
   return { going, spent, extra, left: salary.amount - spent - extra, end: period[period.length - 1] };
 }
-// In the chart by year the salary has a mark, and the spending of the year is already above; the twelve months have neither.
-function salaryLines(salary, rest, byYear) {
-  if (!salary) return [];
+// In the chart by year the salary and the limit have a mark, and the spending of the year is already above; the twelve months have neither.
+function salaryLines(salary, rest, limit, byYear) {
+  const marked = (color, label) => (byYear ? el('span', '', el('i', 'swatch ' + color), label) : label);
+  const limitRow = limit > 0 ? [row(marked('limit', salary?.months < 12 ? t('Limit of {0} months', salary.months) : t(byYear ? 'Limit of the year' : 'Limit in the period')), cadMoney(limit))] : [];
+  if (!salary) return limitRow.length ? [el('div', 'yearDetail salaryDetail', ...limitRow)] : [];
   const label = salary.months < 12 ? t('Salary of {0} months', salary.months) : t(byYear ? 'Salary of the year' : 'Salary in the period');
-  const lines = [row(byYear ? el('span', '', el('i', 'swatch salary'), label) : label, cadMoney(salary.amount))];
+  const lines = [row(marked('salary', label), cadMoney(salary.amount)), ...limitRow];
   if (rest) lines.push(...(rest.going ? [row(t('Estimated spending by {0}', monthName(rest.end, { month: 'long' })), cadMoney(rest.spent))] : byYear ? [] : [row(t('Spending in the period'), cadMoney(rest.spent))]),
     ...(rest.extra > 0 ? [row(t('Extra mortgage payments'), cadMoney(rest.extra))] : []),
     row(t(rest.left < 0 ? 'Over the salary' : rest.going ? 'Estimated left to invest' : 'Left to invest'), cadMoney(Math.abs(rest.left)), 'name' + (rest.left < 0 ? ' down' : '')));
@@ -720,7 +722,7 @@ function salaryLines(salary, rest, byYear) {
 
 // One column per year; tapping it shows the figures of that year below. The average uses only closed months, so an incomplete year can be compared.
 // In a chart for one person, `all` are the months in the sheet: a month with no spending of theirs also counts in the average.
-function byYear(spending, current, others, salaryOf, leftOf, all = null, maximum = 0) {
+function byYear(spending, current, others, salaryOf, leftOf, limitOf, all = null, maximum = 0) {
   const list = [...new Set((all || spending.map((g) => g.month)).map((m) => m.slice(0, 4)))].sort().map((year) => {
     const ofYear = spending.filter((g) => g.month.startsWith(year) && !isExtra(g));
     const closed = ofYear.filter((g) => g.month < current);
@@ -736,20 +738,21 @@ function byYear(spending, current, others, salaryOf, leftOf, all = null, maximum
     });
     const column = stem(a.amount, top, a);
     const salary = salaryOf(a.year);
-    if (salary) {
-      const mark = el('span', 'budgetMark salaryMark');
-      mark.style.bottom = salary.amount / top * 100 + '%';
+    const limit = limitOf(a.year);
+    [[limit, 'budgetMark'], [salary?.amount, 'budgetMark salaryMark']].filter(([v]) => v > 0).forEach(([v, name]) => {
+      const mark = el('span', name);
+      mark.style.bottom = v / top * 100 + '%';
       column.append(mark);
-    }
+    });
     b.append(column, el('span', 'sub', a.year));
     b.dataset.year = a.year;
-    b.dataset.tip = partsTip(a.year, a) + (salary ? '\n' + t('Salary') + ': ' + cadMoney(salary.amount) : '');
+    b.dataset.tip = partsTip(a.year, a) + (salary ? '\n' + t('Salary') + ': ' + cadMoney(salary.amount) : '') + (limit > 0 ? '\n' + t('Limit') + ': ' + cadMoney(limit) : '');
     b.setAttribute('aria-label', b.dataset.tip.replace(/\n/g, ', '));
     b.setAttribute('aria-pressed', a === chosen);
     return b;
-  }), Math.max(maximum, ...list.map((a) => Math.max(a.amount, salaryOf(a.year)?.amount || 0))));
+  }), Math.max(maximum, ...list.map((a) => Math.max(a.amount, limitOf(a.year), salaryOf(a.year)?.amount || 0))));
   return el('div', 'box block', columns, ...(chosen ? [el('div', 'yearDetail', row(chosen.year, cadMoney(chosen.amount), 'name'), ...partLines(chosen.amount, chosen, others, all, 0),
-    ...(chosen.average !== null ? [row(t('Monthly average'), cadMoney(chosen.average))] : [])), ...salaryLines(salaryOf(chosen.year), leftOf(chosen.year), true)] : []));
+    ...(chosen.average !== null ? [row(t('Monthly average'), cadMoney(chosen.average))] : [])), ...salaryLines(salaryOf(chosen.year), leftOf(chosen.year), limitOf(chosen.year), true)] : []));
 }
 
 // The 12 months up to the last one in the sheet. The average uses only the closed ones.
@@ -850,7 +853,7 @@ function spendingTrend(data, months, current, goTo) {
   const salaryOf = (y, who) => salaryFor(monthsOfYear(y), who);
   const extras = data.spending.filter(isExtra).flatMap((g) => (data.shares.length !== 2 || g.individual ? [g] : data.shares.map((p) => ({ ...g, person: p.name, amount: g.amount * shareIn(p, g.month, data.shares) }))))
     .filter((g) => !person || g.person === person.name);
-  const maximum = person ? Math.max(...(year ? people.flatMap((p) => slices.map((y) => salaryOf(y, p)?.amount || 0)) : []), ...people.flatMap((p) => [year ? 0 : p.income * LIMIT, ...slices.map((f) => sumAmounts(p.spending.filter((g) => g.month.startsWith(f))))])) : 0;
+  const maximum = person ? Math.max(...(year ? people.flatMap((p) => slices.map((y) => Math.max(salaryOf(y, p)?.amount || 0, p.income * LIMIT * 12))) : []), ...people.flatMap((p) => [year ? 0 : p.income * LIMIT, ...slices.map((f) => sumAmounts(p.spending.filter((g) => g.month.startsWith(f))))])) : 0;
   // Changing the month changes the height of what is above: the screen follows the tapped chart.
   const keepInView = (m) => {
     const before = box.getBoundingClientRect().top;
@@ -858,8 +861,10 @@ function spendingTrend(data, months, current, goTo) {
     scrollBy(0, $('spendingTrend').getBoundingClientRect().top - before);
   };
   const source = person || { spending: data.spending.filter((g) => !isExtra(g)), income: data.income };
+  // The monthly limit times the months that count, the same ones as the salary.
+  const limitFor = (period, income = source.income) => income * LIMIT * period.filter((m) => m >= months[0]).length;
   const leftIn = (period) => periodLeft(period, salaryFor(period), person ? person.spending : consumption, extras, months, current);
-  const box = year ? byYear(source.spending, current, t(person ? 'Part of the shared expenses' : data.shares.length === 2 ? 'Shared expenses' : 'Everyday expenses'), (y) => salaryOf(y), (y) => leftIn(monthsOfYear(y)), person ? months : null, maximum) : twelveMonths(source, months, current, keepInView, maximum);
+  const box = year ? byYear(source.spending, current, t(person ? 'Part of the shared expenses' : data.shares.length === 2 ? 'Shared expenses' : 'Everyday expenses'), (y) => salaryOf(y), (y) => leftIn(monthsOfYear(y)), (y) => limitFor(monthsOfYear(y)), person ? months : null, maximum) : twelveMonths(source, months, current, keepInView, maximum);
   box.id = 'spendingTrend';
   // The chosen month opens in the Month section.
   if (!year) {
@@ -868,7 +873,7 @@ function spendingTrend(data, months, current, goTo) {
     const { trips, individual } = partsOf(ofMonth);
     const notes = [...(individual > 0 ? [t('{0} individual', cadMoney(individual))] : []), ...(trips > 0 ? [t('{0} on trips', cadMoney(trips))] : [])];
     open.append(row(monthName(state.month), cadMoney(sumAmounts(ofMonth))), ...(notes.length ? [el('div', 'sub', notes.join(' · '))] : []));
-    box.append(...salaryLines(salaryFor(slices), leftIn(slices), false), open);
+    box.append(...salaryLines(salaryFor(slices), leftIn(slices), limitFor(slices), false), open);
   }
   return [el('h2', '', t('Spending over time')),
     ...(several ? [el('div', 'scroller', tabsFor('spendingPerson', [['', 'Total'], ...people.map((p) => [p.name, p.name])]))] : []),
