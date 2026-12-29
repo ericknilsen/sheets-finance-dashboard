@@ -227,6 +227,9 @@ main:not([data-screen=spending]) #spending, main:not([data-screen=trips]) #trips
 .budgetMark { position: absolute; left: 50%; width: min(84px, 100%); margin-bottom: -1px; border-top: 2px solid var(--alert); transform: translateX(-50%); }
 .yearAmount { font-size: 13px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .average + .average { margin-top: 4px; }
+.yearDetail { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 14px; }
+.yearDetail .row + .row { margin-top: 4px; }
+.yearDetail .name { font-size: 16px; }
 .chart { position: relative; padding: 8px 0 0 48px; }
 .noScale { padding-left: 0; }
 .scale { position: absolute; inset: 8px 0 auto 0; height: 160px; pointer-events: none; }
@@ -418,7 +421,7 @@ main:not([data-section=overview]) [data-view=overview], main:not([data-section=a
 :root[data-theme=dark] .overview .track .onTrips { background: #0aac23; }
 .overview .track .onIndividual { background: #8494b2; }
 :root[data-theme=dark] .overview .track .onIndividual { background: #9aa9c4; }
-.swatch.toneSwatch { height: 10px; border-radius: 3px; background: var(--tone); }
+.swatch.toneSwatch { height: 10px; border-radius: 3px; background: var(--tone, var(--blue)); }
 :root[data-theme=dark] .stem .onTrips { background: #0aac23; }
 .swatch.tripsSwatch { height: 10px; border-radius: 3px; background: #008a17; }
 :root[data-theme=dark] .swatch.tripsSwatch { background: #0aac23; }
@@ -477,7 +480,7 @@ main:not([data-section=overview]) [data-view=overview], main:not([data-section=a
 .purchase.off .name { color: var(--ink-2); font-weight: 400; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0 34px; }
 .chip { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 1px solid transparent; border-radius: 22px; background: var(--press); color: var(--ink); font-size: 14px; font-weight: 500; white-space: nowrap; }
-.category { flex: 0 1 138px; min-width: 0; justify-content: space-between; }
+.category { min-width: 138px; max-width: 100%; justify-content: space-between; }
 .chip .shown { display: inline-flex; align-items: center; gap: 6px; }
 .chip svg { flex: none; width: 18px; height: 18px; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .chip svg:not(.expenseIcon) { stroke: currentColor; }
@@ -488,8 +491,8 @@ main:not([data-section=overview]) [data-view=overview], main:not([data-section=a
 button.chip, .chip.trip { color: var(--ink-2); }
 button.chip[aria-pressed=true], .chip.trip.chosen { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 16%, transparent); color: var(--ink); font-weight: 600; }
 .chip.trip { max-width: 100%; }
-.chip.trip .shown { min-width: 0; }
-.chip.trip .shown span { overflow: hidden; text-overflow: ellipsis; }
+.chip .shown { min-width: 0; }
+.chip .shown span { overflow: hidden; text-overflow: ellipsis; }
 .newTrip { flex: 1 0 100%; padding: 12px; border: 1px solid var(--line); border-radius: 14px; box-sizing: border-box; }
 .purchase .newTrip label { flex-direction: column; gap: 6px; cursor: default; }
 .purchase .newTrip input { width: 100%; height: 44px; }
