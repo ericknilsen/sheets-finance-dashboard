@@ -7,6 +7,10 @@ const DAY = String.raw`(?:(?<name>jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|de
 const STARTS_WITH_DAY = new RegExp('^' + DAY, 'i');
 const AMOUNT = /^(?<open>\()?(?<minus>[-−–])?\s?(?:CA?D?)?\$?\s?(?<minus2>[-−–])?(?<n>\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})\)?\s?(?<after>[-−–]|CR)?$/i;
 const PAYMENT = /payment\W*(thank|received)|thank you|paiement|^(online |automatic |auto )?payment\b/i;
+// Interest charged by the bank: shown in the review, but unticked, since it is not a purchase.
+const INTEREST = /^((purchases?|cash advances?|retail|balance transfers?)\s+)?interest\b/i;
+// Figures of the statement's summary, which are not transactions.
+const SUMMARY = /^(minimum payment|(new|previous|total|statement|account) balance|payment due|amount due|credit limit|available credit)\b/i;
 // Categories that some banks print between the store and the amount.
 const BANK_CATEGORIES = /\s+(Retail and Grocery|Restaurants?|Transportation|Home and Office Improvement|Hotel, Entertainment and Recreation|Professional and Financial Services|Health and Education|Personal and Household Expenses|Foreign Currency Transactions)$/i;
 
@@ -84,7 +88,8 @@ function purchasesIn(lines) {
   const last = statementDate(lines);
   return lines.flatMap((cells, i) => {
     const start = cells.findIndex((c) => dayParts(c));
-    if (start < 0) return [];
+    // In a transaction the date comes first; after words, as in "Statement date", it belongs to the summary.
+    if (start < 0 || cells.slice(0, start).some((c) => /\p{L}{2}/u.test(c))) return [];
     const when = dayParts(cells[start]);
     const rest = [when.rest, ...cells.slice(start + 1)].filter(Boolean);
     // The posting date, when there is one, comes right after.
@@ -103,7 +108,7 @@ function purchasesIn(lines) {
     const written = rest.slice(0, k).join(' ');
     const amountCell = cells.findIndex((c, n) => n > start && amountOf(c) !== null);
     const store = (/\p{L}{2}/u.test(written) || amountCell < 0 ? written : nameAround(lines, i, cells.starts[start], cells.starts[amountCell])).replace(/[*xX•]{4,}[\s-]*\d*/g, ' ').replace(/\b\d[\d -]{6,}\d\b/g, ' ').replace(BANK_CATEGORIES, '').replace(/^Purchase\s+/i, '').replace(/^[^\p{L}\d]+|[\s–-]+$/gu, '').replace(/\s+/g, ' ').trim();
-    if (!amount || !/\p{L}{2}/u.test(store)) return [];
+    if (!amount || !/\p{L}{2}/u.test(store) || SUMMARY.test(store)) return [];
     let date = new Date(when.year || last.getFullYear(), when.month - 1, when.day);
     if (!when.year && date > last) date = new Date(last.getFullYear() - 1, when.month - 1, when.day);
     return [{ date, item: store, amount }];
@@ -200,7 +205,7 @@ function reviewStatements(found, person, back) {
     // Fixed expenses are entered on the first day of the month, before the statement arrives with the real date.
     const fixed = spending.some((g) => g.person === person && g.amount === p.amount && g.date.getDate() === 1 && g.month === monthOf(p.date) && storeKey(g.item).split(' ')[0] === storeKey(p.item).split(' ')[0]);
     seen.set(key, (seen.get(key) || 0) + 1);
-    const reason = PAYMENT.test(p.item) ? 'Card payment' : seen.get(key) <= inSheet || fixed ? 'Already in the sheet' : '';
+    const reason = PAYMENT.test(p.item) ? 'Card payment' : INTEREST.test(p.item) ? 'Card interest' : seen.get(key) <= inSheet || fixed ? 'Already in the sheet' : '';
     return { ...p, reason, type: knownType(p.item, spending) };
   });
   const summary = el('p', 'name');
@@ -305,7 +310,7 @@ function reviewStatements(found, person, back) {
       r.category.classList.toggle('missing', !type);
       const trip = r.trip.value;
       r.hint.textContent = type && !trip && type === r.suggested ? ' · ' + t('suggested category') : '';
-      r.shown.replaceChildren(...(type ? [trip ? tripIcon(type) : expenseIcon(type)] : []), type ? (trip ? tripTypeName(type) : expenseTypeName(type)) : t('Category'));
+      r.shown.replaceChildren(...(type ? [trip ? tripIcon(type) : expenseIcon(type)] : []), el('span', '', type ? (trip ? tripTypeName(type) : expenseTypeName(type)) : t('Category')));
       r.tripChip.classList.toggle('chosen', Boolean(trip));
       r.tripShown.replaceChildren(strokes(NAV_ICONS.trips), el('span', '', trip === NEW_TRIP ? t('New trip…') : trip || t('Trip')));
     });

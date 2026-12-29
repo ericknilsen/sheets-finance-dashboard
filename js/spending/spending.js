@@ -131,7 +131,6 @@ function splitCard(month, shares) {
   const box = el('div', 'box block splitCard', row(t('Split of {0}', monthName(month, { month: 'long' })), splitRatio(list), 'name'), splitBar(list));
   if (!ready) box.append(el('p', 'sub', t(salaries.every((v) => v === 0) ? 'With no salaries, the {0} split applies.' : 'The {0} split applies until both salaries are filled in.', splitRatio(shares))));
   list.forEach((p, i) => box.append(el('div', 'splitPerson', row(el('span', '', el('i', 'dot c' + (i ? 3 : 1)), p.name), salaries[i] === null ? t('to fill in') : cadMoney(salaries[i]), salaries[i] === null ? 'sub' : 'name'))));
-  if (ready) box.append(el('p', 'sub', t('Per paycheque, every two weeks. It applies until someone changes it.')));
   box.append(button(t(salaries.includes(null) ? 'Enter salaries' : 'Change salaries'), 'action soft', () => openSalaries(month, shares)));
   return box;
 }
@@ -382,11 +381,8 @@ function renderSpending() {
   const overview = monthOverview(total, (person ? data.incomes.get(person.name) || 0 : data.income) * LIMIT, average, month === current, parts);
   // What each color of the bar is worth; the three lines add up to the total.
   if (person || parts.individual > 0 || parts.trips > 0) {
-    const line = (swatch, label, v) => row(el('span', '', el('i', 'swatch ' + swatch), label), cadMoney(v, 2));
     const others = person ? t('Part of the shared expenses ({0})', pct(shareIn(person, month, data.shares), 0)) : t(data.shares.length === 2 ? 'Shared expenses' : 'Everyday expenses');
-    overview.append(el('div', 'tripPeople', line('toneSwatch', others, total - parts.individual - parts.trips),
-      ...(person || parts.individual > 0 ? [line('individualSwatch', t('Individual expenses'), parts.individual)] : []),
-      ...(parts.trips > 0 ? [line('tripsSwatch', t('Trips'), parts.trips)] : [])));
+    overview.append(el('div', 'tripPeople', ...partLines(total, parts, others, person, 2)));
   }
   const summary = [...(data.shares.length === 2 ? [el('div', 'scroller', tabsFor('spendingPerson', [['', 'Total'], ...data.shares.map((p) => [p.name, p.name])]))] : []), overview];
   const balance = settlement(data.spending, data.payments, data.shares, tripItems());
@@ -656,6 +652,12 @@ function stem(amount, largest, { trips = 0, individual = 0 } = {}) {
 // An individual expense of a trip counts as trip, so that no amount is in two parts.
 const partsOf = (list) => ({ trips: sumAmounts(list.filter((g) => g.type === TRIPS)), individual: sumAmounts(list.filter((g) => g.individual && g.type !== TRIPS)) });
 const partsTip = (label, m) => label + '\n' + cadMoney(m.amount) + (m.individual > 0 ? '\n' + t('Individual expenses') + ': ' + cadMoney(m.individual) : '') + (m.trips > 0 ? '\n' + t('Trips') + ': ' + cadMoney(m.trips) : '');
+// What each color of a bar is worth; the lines add up to the total.
+function partLines(total, { trips, individual }, others, person, decimals) {
+  const line = (swatch, label, v) => row(el('span', '', el('i', 'swatch ' + swatch), label), cadMoney(v, decimals));
+  return [line('toneSwatch', others, total - individual - trips), ...(person || individual > 0 ? [line('individualSwatch', t('Individual expenses'), individual)] : []),
+    ...(trips > 0 ? [line('tripsSwatch', t('Trips'), trips)] : [])];
+}
 // Legend of the parts, only of those there are.
 const partsLegend = (list) => [['individual', 'individualSwatch', 'Individual expenses in the period'], ['trips', 'tripsSwatch', 'Trips in the period']].filter(([part]) => list.some((m) => m[part] > 0))
   .map(([part, swatch, label]) => row(el('span', '', el('i', 'swatch ' + swatch), t(label)), cadMoney(list.reduce((s, m) => s + m[part], 0)), 'average'));
@@ -675,22 +677,31 @@ function columnChart(className, columns, maximum, lines = []) {
   return el('div', 'chart' + (state.concealed ? ' noScale' : ''), backdrop, el('div', 'columns ' + className, ...columns(top)), overlay);
 }
 
-// One column per year, with the total. The average uses only closed months, so an incomplete year can be compared.
+// One column per year; tapping it shows the figures of that year below. The average uses only closed months, so an incomplete year can be compared.
 // In a chart for one person, `all` are the months in the sheet: a month with no spending of theirs also counts in the average.
-function byYear(spending, current, all = null, maximum = 0) {
+function byYear(spending, current, others, all = null, maximum = 0) {
   const list = [...new Set((all || spending.map((g) => g.month)).map((m) => m.slice(0, 4)))].sort().map((year) => {
     const ofYear = spending.filter((g) => g.month.startsWith(year) && !isExtra(g));
     const closed = ofYear.filter((g) => g.month < current);
     const months = all ? all.filter((m) => m.startsWith(year) && m < current).length : new Set(closed.map((g) => g.month)).size;
     return { year, amount: sumAmounts(ofYear), ...partsOf(ofYear), average: months ? sumAmounts(closed) / months : null };
   });
+  const chosen = list.find((a) => a.year === (state.spendingYear || state.month.slice(0, 4))) || list[list.length - 1];
   const columns = columnChart('years', (top) => list.map((a) => {
-    const c = el('div', 'column', stem(a.amount, top, a), el('span', 'sub', a.year), el('span', 'yearAmount', cadMoney(a.amount)));
-    if (a.year === state.month.slice(0, 4)) c.classList.add('current');
-    c.dataset.tip = partsTip(a.year, a);
-    return c;
+    const b = button('', 'column', () => {
+      state.spendingYear = a.year;
+      renderSpending();
+      document.querySelector('#spendingTrend [data-year="' + a.year + '"]')?.focus({ preventScroll: true });
+    });
+    b.append(stem(a.amount, top, a), el('span', 'sub', a.year));
+    b.dataset.year = a.year;
+    b.dataset.tip = partsTip(a.year, a);
+    b.setAttribute('aria-label', b.dataset.tip.replace(/\n/g, ', '));
+    b.setAttribute('aria-pressed', a === chosen);
+    return b;
   }), Math.max(maximum, ...list.map((a) => a.amount)));
-  return el('div', 'box block', columns, ...partsLegend(list), ...list.filter((a) => a.average !== null).map((a) => row(t('Monthly average in {0}', a.year), cadMoney(a.average), 'average')));
+  return el('div', 'box block', columns, ...(chosen ? [el('div', 'yearDetail', row(chosen.year, cadMoney(chosen.amount), 'name'), ...partLines(chosen.amount, chosen, others, all, 0),
+    ...(chosen.average !== null ? [row(t('Monthly average'), cadMoney(chosen.average))] : []))] : []));
 }
 
 // The 12 months up to the last one in the sheet. The average uses only the closed ones.
@@ -795,7 +806,7 @@ function spendingTrend(data, months, current, goTo) {
     scrollBy(0, $('spendingTrend').getBoundingClientRect().top - before);
   };
   const source = person || { spending: data.spending.filter((g) => !isExtra(g)), income: data.income };
-  const box = year ? byYear(source.spending, current, person ? months : null, maximum) : twelveMonths(source, months, current, keepInView, maximum);
+  const box = year ? byYear(source.spending, current, t(person ? 'Part of the shared expenses' : data.shares.length === 2 ? 'Shared expenses' : 'Everyday expenses'), person ? months : null, maximum) : twelveMonths(source, months, current, keepInView, maximum);
   box.id = 'spendingTrend';
   // The chosen month opens in the Month section.
   if (!year) {
