@@ -230,6 +230,8 @@ main:not([data-screen=spending]) #spending, main:not([data-screen=trips]) #trips
 .yearDetail { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 14px; }
 .yearDetail .row + .row { margin-top: 4px; }
 .yearDetail .name { font-size: 16px; }
+.salaryMark, .swatch.salary { border-top: 2px solid var(--ink); }
+.salaryDetail .row.name { margin-top: 8px; }
 .chart { position: relative; padding: 8px 0 0 48px; }
 .noScale { padding-left: 0; }
 .scale { position: absolute; inset: 8px 0 auto 0; height: 160px; pointer-events: none; }
@@ -365,7 +367,8 @@ main:not([data-section=overview]) [data-view=overview], main:not([data-section=a
 @media (min-width: 900px) { main[data-section=overview] .hero .total { font-size: 40px; } }
 @media (min-width: 900px) { #donut, .twoColumns .donut { grid-template-columns: minmax(0, 1fr); } .twoColumns section > h2 { margin-top: 24px; } }
 #summary { grid-column: 1 / -1; }
-.transfer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.transfer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 12px; }
+.transfer > :first-child { flex: 1 1 200px; }
 .banks { display: flex; flex: none; gap: 8px; }
 .openBank { display: grid; place-items: center; min-width: 44px; height: 44px; border-radius: 22px; background: var(--press); color: var(--ink); font-size: 13px; font-weight: 600; text-decoration: none; }
 .openBank:hover { background: var(--line); }
