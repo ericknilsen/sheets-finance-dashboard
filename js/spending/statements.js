@@ -21,7 +21,10 @@ async function openPdf(file) {
   try {
     const pdf = await task.promise;
     const lines = [];
-    for (let n = 1; n <= pdf.numPages; n++) lines.push(...pageLines((await (await pdf.getPage(n)).getTextContent()).items));
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const page = await pdf.getPage(n);
+      lines.push(...pageLines((await page.getTextContent()).items, page.getViewport({ scale: 1 }).transform));
+    }
     return lines;
   } catch (e) {
     throw errorT(e.name === 'PasswordException' ? '{0} is protected by a password. Save a copy without it and try again.' : 'Could not open {0}. Is it a PDF?', file.name);
@@ -29,8 +32,13 @@ async function openPdf(file) {
 }
 
 // Each line as a list of cells: pieces of text on the same height, joined when they are close to each other.
-function pageLines(items) {
-  const pieces = items.filter((i) => i.str?.trim()).map((i) => ({ text: i.str, x: i.transform[4], y: i.transform[5], end: i.transform[4] + i.width, size: Math.abs(i.transform[3]) || i.height || 8 }));
+// `view` places the text as the page is seen, since some files are saved sideways.
+function pageLines(items, view) {
+  const pieces = items.filter((i) => i.str?.trim()).map((i) => {
+    const [left, bottom] = i.transform.slice(4);
+    const x = view[0] * left + view[2] * bottom + view[4];
+    return { text: i.str, x, y: -(view[1] * left + view[3] * bottom + view[5]), end: x + i.width, size: Math.abs(i.transform[3]) || i.height || 8 };
+  });
   const lines = [];
   pieces.sort((a, b) => b.y - a.y || a.x - b.x).forEach((p) => {
     const line = lines.findLast((l) => Math.abs(l.y - p.y) < Math.min(3, p.size * 0.35));
