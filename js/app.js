@@ -756,6 +756,7 @@ $('search').oninput = () => {
 $('buckets').addEventListener('scroll', updateMenuEdges, { passive: true });
 addEventListener('resize', () => { updateMenuEdges(); if (state.data) renderTrend(); });
 $('signIn').onclick = () => Login.signIn(false);
+$('importStatements').onclick = () => openHoldingStatements();
 $('hide').onclick = () => {
   state.concealed = !state.concealed;
   setTool('hide', state.concealed ? 'Show' : 'Hide');
