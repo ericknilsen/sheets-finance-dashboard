@@ -1,5 +1,5 @@
 // Reads the spreadsheet through the Google API and gathers the assets held in Brazil and Canada.
-// The only thing written here is the quantity of an asset, or the balance of an account, in saveQuantity.
+// The only thing written here is the quantity of an asset, or the balance of an account, in saveQuantities.
 const TABS = ['Currencies', 'ETFs', 'Ações', 'FIIs', 'Títulos', 'Savings', 'Group Retirement', 'Other', 'Aggregate', 'Invest', 'Net Worth', 'Time Progress', 'Cash Flow', 'Icons'];
 
 let portfolio = CONFIG.portfolios[0]; // the one that is open; readPortfolio chooses it
@@ -50,21 +50,23 @@ async function readPortfolio(token) {
   return data;
 }
 
-// Saves a quantity. It reads the row again first: it only writes if the asset is the same and the quantity
-// is still the one that was on screen. It never overwrites a formula.
-async function saveQuantity(token, source, from, to, spreadsheet = portfolio.spreadsheet) {
-  const range = (column) => "'" + source.tab + "'!" + column + source.row;
+// Saves quantities, all or none. It reads the rows again first: it only writes if each asset is the same and the quantity
+// is still the one that was on screen. It never overwrites a formula. `changes` is a list of { source, from, to }.
+async function saveQuantities(token, changes, spreadsheet = portfolio.spreadsheet) {
+  const range = (source, column) => "'" + source.tab + "'!" + column + source.row;
   const p = new URLSearchParams({ valueRenderOption: 'FORMULA' });
-  [source.column, ...source.verify.map(([c]) => c)].forEach((c) => p.append('ranges', range(c)));
-  const [current, ...ids] = (await requestSheet(token, '/values:batchGet?' + p, {}, spreadsheet)).valueRanges
-    .map((f) => (f.values && f.values[0] ? f.values[0][0] : ''));
-  if (source.verify.some(([, text], i) => cellText(ids[i]) !== text) || current !== from) {
-    throw errorT('The sheet has changed since it was last read. Nothing was saved: tap Refresh and try again.');
-  }
-  const target = range(source.column);
-  await requestSheet(token, '/values/' + encodeURIComponent(target) + '?valueInputOption=RAW',
-    { method: 'PUT', body: JSON.stringify({ range: target, values: [[to]] }) }, spreadsheet);
+  changes.forEach(({ source }) => [source.column, ...source.verify.map(([c]) => c)].forEach((c) => p.append('ranges', range(source, c))));
+  const read = (await requestSheet(token, '/values:batchGet?' + p, {}, spreadsheet)).valueRanges.map((f) => (f.values && f.values[0] ? f.values[0][0] : ''));
+  changes.forEach(({ source, from }) => {
+    const [current, ...ids] = read.splice(0, 1 + source.verify.length);
+    if (source.verify.some(([, text], i) => cellText(ids[i]) !== text) || current !== from) {
+      throw errorT('The sheet has changed since it was last read. Nothing was saved: tap Refresh and try again.');
+    }
+  });
+  const data = changes.map(({ source, to }) => ({ range: range(source, source.column), values: [[to]] }));
+  await requestSheet(token, '/values:batchUpdate', { method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data }) }, spreadsheet);
 }
+const saveQuantity = (token, source, from, to, spreadsheet) => saveQuantities(token, [{ source, from, to }], spreadsheet);
 
 // Receives {tab: rows}. All totals come out in CAD.
 function buildPortfolio(tabs) {
@@ -121,8 +123,12 @@ function buildPortfolio(tabs) {
   // Without the Descrição column, shows the segment.
   read('FIIs', ['Ticket', 'Segmento', 'Quantidade', 'Total', 'Broker', ...optional('FIIs', 'Descrição'), ...optional('FIIs', DAY_CHANGE)]).filter((l) => l.Ticket)
     .forEach((l) => addBrazilian(l, 'REITs', 'Emerging', l.Ticket, l['Descrição'] || l.Segmento, 'Quantidade', ['Ticket', 'Broker']));
-  read('Títulos', ['Tipo', 'Título', 'Quantidade', 'Total', 'Broker']).filter((l) => l['Título'])
-    .forEach((l) => addBrazilian(l, 'Fixed income', 'Bond', l['Título'], l.Tipo, 'Quantidade', ['Título', 'Broker']));
+  read('Títulos', ['Tipo', 'Título', 'Quantidade', 'Total', 'Broker', ...optional('Títulos', 'Valor')]).filter((l) => l['Título'])
+    .forEach((l) => {
+      addBrazilian(l, 'Fixed income', 'Bond', l['Título'], l.Tipo, 'Quantidade', ['Título', 'Broker']);
+      // The value of one unit, which is typed by hand for a CDB.
+      if (typeof l.Valor === 'number') items.at(-1).unit = { value: l.Valor, source: source(l, 'Valor', ['Título', 'Broker']) };
+    });
 
   // `balance` is the value in the account's currency: there is no quantity here.
   const balance = (l, institution, column, type, assetClass) => {

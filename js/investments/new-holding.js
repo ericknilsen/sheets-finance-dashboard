@@ -62,30 +62,29 @@ async function readTabForInsert(token, type) {
 }
 
 const sendBatch = (token, requests) => requestSheet(token, ':batchUpdate', { method: 'POST', body: JSON.stringify({ requests }) });
-const rowRange = (sheetId, row, columns) => ({ sheetId, startRowIndex: row - 1, endRowIndex: row, startColumnIndex: 0, endColumnIndex: columns });
+const rowRange = (sheetId, row, columns, count = 1) => ({ sheetId, startRowIndex: row - 1, endRowIndex: row - 1 + count, startColumnIndex: 0, endColumnIndex: columns });
 
-// Writes to the first free row, copying the format of the row above.
-async function insertHolding(token, type, d) {
+// Writes to the first free rows, copying the format of the row above, unless that is the header.
+async function insertHoldings(token, type, list) {
   const { rows, sheetId } = await readTabForInsert(token, type);
   const row = rows.length + 1;
   const n = type.columns.length;
-  const values = type.row(d, row);
+  const values = list.map((d, i) => type.row(d, row + i));
   const cell = (v) => (v === '' || v === null ? {} : { userEnteredValue: typeof v === 'object' ? v : typeof v === 'number' ? { numberValue: v } : { stringValue: v } });
   await sendBatch(token, [
-    { copyPaste: { source: rowRange(sheetId, row - 1, n), destination: rowRange(sheetId, row, n), pasteType: 'PASTE_FORMAT' } },
-    { updateCells: { range: rowRange(sheetId, row, n), rows: [{ values: values.map(cell) }], fields: 'userEnteredValue' } },
+    ...(row > 2 ? [{ copyPaste: { source: rowRange(sheetId, row - 1, n), destination: rowRange(sheetId, row, n, list.length), pasteType: 'PASTE_FORMAT' } }] : []),
+    { updateCells: { range: rowRange(sheetId, row, n, list.length), rows: values.map((v) => ({ values: v.map(cell) })), fields: 'userEnteredValue' } },
   ]);
   return { type, row, values };
 }
 
-// Undoes only if the row is still the last one and is just as it was saved.
-async function removeHolding(token, { type, row, values }) {
+// Undoes only if the rows are still the last ones and are just as they were saved.
+async function removeHoldings(token, { type, row, values }) {
   const { rows, sheetId } = await readTabForInsert(token, type);
-  const current = rows[row - 1] || [];
-  if (rows.length !== row || type.verify.some((c) => (current[c] ?? '') !== values[c])) {
+  if (rows.length !== row - 1 + values.length || values.some((v, i) => type.verify.some((c) => ((rows[row - 1 + i] || [])[c] ?? '') !== v[c]))) {
     throw errorT('The sheet changed since it was last read. Nothing was deleted.');
   }
-  await sendBatch(token, [{ updateCells: { range: rowRange(sheetId, row, type.columns.length), fields: 'userEnteredValue' } }]);
+  await sendBatch(token, [{ updateCells: { range: rowRange(sheetId, row, type.columns.length, values.length), fields: 'userEnteredValue' } }]);
 }
 
 function openNewHolding() {
@@ -220,7 +219,7 @@ function openNewHolding() {
     controls.forEach((x) => { x.disabled = true; });
     notice.textContent = t('Saving to the sheet…');
     try {
-      const saved = await insertHolding(tokenOrError(), rule(), d);
+      const saved = await insertHoldings(tokenOrError(), rule(), [d]);
       dialog.close();
       await showNewHolding(nameOf(d.ticker), saved);
     } catch (error) {
@@ -246,7 +245,7 @@ async function showNewHolding(name, saved) {
   const undo = button(t('Undo'), 'action', async () => {
     undo.disabled = true;
     try {
-      await removeHolding(tokenOrError(), saved);
+      await removeHoldings(tokenOrError(), saved);
       $('newHoldingNotice').replaceChildren();
       $('search').value = '';
       $('search').oninput();
