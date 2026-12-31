@@ -75,6 +75,7 @@ A personal dashboard for investments, household spending and trips, designed for
 - Retirement forecast, with a contribution and a return you can play with.
 - Mortgage, net worth trend and asset search.
 - Adding assets and editing quantities and balances.
+- Importing broker statements (Wealthsimple, Interactive Brokers Activity Statement or MTM Summary, and B3). The PDFs are read on the device. The page shows the quantities that differ, the assets that are only in the statement, with an offer to add them, and the ones that are only in the sheet. Everything starts unticked, only what is ticked is saved, and it can be undone. If the assets read do not add up to the total printed in the statement, nothing is compared.
 
 **Household spending**, in two sections: Month and History
 
@@ -176,7 +177,8 @@ Extra mortgage payments count in the settlement, but not in the spending average
 │   │   ├── portfolio.js     Reads the portfolio, saves quantities and balances
 │   │   ├── history.js       Net worth trend chart
 │   │   ├── mortgage.js      Mortgage section
-│   │   └── new-holding.js   Form to add an asset
+│   │   ├── new-holding.js   Form to add an asset
+│   │   └── holding-statements.js  Imports broker statements (PDF)
 │   └── spending/
 │       ├── spending.js      Reads and draws the Spending screen
 │       ├── expense-form.js  Expense and payment forms

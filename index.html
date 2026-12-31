@@ -7,8 +7,8 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src https://sheets.googleapis.com https://script.google.com/macros/ https://script.googleusercontent.com/macros/; base-uri 'none'; form-action 'none'">
 <title>My finances</title>
-<script src="js/common/theme.js?v=118"></script>
-<link rel="stylesheet" href="css/style.css?v=118">
+<script src="js/common/theme.js?v=119"></script>
+<link rel="stylesheet" href="css/style.css?v=119">
 </head>
 <body>
 <main>
@@ -71,6 +71,7 @@
     </div>
     <div class="view narrow" data-view="assets">
         <div id="newHoldingNotice"></div>
+    <button class="action soft addStatements" id="importStatements" type="button" data-t="Import statements">Import statements</button>
     <div class="fields"><input id="search" type="search" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Search asset" data-label="Search asset"></div>
     <div class="selection" id="selection" tabindex="-1" hidden></div>
     <div class="options" id="countryFilter" role="group" aria-label="Country" data-label="Country"></div>
@@ -102,17 +103,18 @@
 </main>
 <dialog id="dialog"></dialog>
 <div id="tip" aria-hidden="true" hidden></div>
-<script src="js/config.js?v=118"></script>
-<script src="js/common/language.js?v=118"></script>
-<script src="js/common/login.js?v=118"></script>
-<script src="js/investments/portfolio.js?v=118"></script>
-<script src="js/investments/history.js?v=118"></script>
-<script src="js/spending/spending.js?v=118"></script>
-<script src="js/investments/mortgage.js?v=118"></script>
-<script src="js/spending/trips.js?v=118"></script>
-<script src="js/app.js?v=118"></script>
-<script src="js/investments/new-holding.js?v=118"></script>
-<script src="js/spending/expense-form.js?v=118"></script>
-<script src="js/spending/statements.js?v=118"></script>
+<script src="js/config.js?v=119"></script>
+<script src="js/common/language.js?v=119"></script>
+<script src="js/common/login.js?v=119"></script>
+<script src="js/investments/portfolio.js?v=119"></script>
+<script src="js/investments/history.js?v=119"></script>
+<script src="js/spending/spending.js?v=119"></script>
+<script src="js/investments/mortgage.js?v=119"></script>
+<script src="js/spending/trips.js?v=119"></script>
+<script src="js/app.js?v=119"></script>
+<script src="js/investments/new-holding.js?v=119"></script>
+<script src="js/spending/expense-form.js?v=119"></script>
+<script src="js/spending/statements.js?v=119"></script>
+<script src="js/investments/holding-statements.js?v=119"></script>
 </body>
 </html>
