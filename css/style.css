@@ -508,3 +508,13 @@ button.chip[aria-pressed=true], .chip.trip.chosen { border-color: var(--blue); b
 .leftOut > .row { padding: 4px 0; }
 .leftOut > .row > :first-child { overflow-wrap: anywhere; }
 .leftOut > .row > :last-child { white-space: nowrap; }
+
+/* Statements of the brokers against the sheet */
+.statement { padding: 18px 0 6px; }
+.statement + .statement { border-top: 1px solid var(--line); }
+.statement h3 { margin: 0 0 4px; font-size: 18px; }
+.differences { margin-top: 18px; }
+.differences > .row { align-items: center; min-height: 44px; }
+.purchase .grid { margin: 12px 0 0 34px; }
+.purchase .field input { width: 100%; height: 44px; }
+.purchase .field { flex-direction: column; gap: 6px; cursor: default; }
